@@ -247,6 +247,7 @@ main {
   font-size: 0.98rem;
   color: var(--text);
   margin-bottom: 14px;
+  text-wrap: pretty;
 }
 
 .profile-links {
@@ -357,6 +358,7 @@ main {
 
 .news-body {
   color: var(--text);
+  text-wrap: pretty;
 }
 
 /* Bibliography (refined al-folio style) */
@@ -394,7 +396,11 @@ main {
 }
 
 .bib-abbr {
-  padding-top: 3px;
+  padding-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
 }
 
 .abbr-tag {
@@ -407,7 +413,7 @@ main {
   background: var(--venue-bg);
   color: var(--venue-text);
   text-align: center;
-  min-width: 92px;
+  min-width: 96px;
   white-space: nowrap;
 }
 
@@ -416,11 +422,35 @@ main {
   color: var(--venue-accent-text);
 }
 
+.abbr-rank {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--ccfa-bg);
+  color: var(--ccfa-text);
+  border: 1px solid color-mix(in srgb, var(--ccfa-text) 28%, transparent);
+  text-align: center;
+  min-width: 96px;
+  white-space: nowrap;
+}
+
+.abbr-rank.subtle {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-weight: 500;
+}
+
 .bib-main .bib-title {
   font-weight: 600;
   font-size: 1rem;
   color: var(--text);
   line-height: 1.45;
+  text-wrap: pretty;
 }
 
 .bib-main .bib-authors {
@@ -579,6 +609,7 @@ main {
   font-size: 0.95rem;
   color: var(--text-sec);
   margin-bottom: 10px;
+  text-wrap: pretty;
 }
 
 .project-body ul {
@@ -632,6 +663,7 @@ main {
   font-size: 0.93rem;
   color: var(--text-sec);
   max-width: 78ch;
+  text-wrap: pretty;
 }
 
 /* Standalone Blog Article Typography */
