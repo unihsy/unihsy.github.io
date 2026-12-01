@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Notes · Shihao Yang</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1 class="page-title">
+      <span class="lang-en">Technical Notes</span>
+      <span class="lang-zh">技术笔记</span>
+    </h1>
+    <p class="page-subtitle">
+      <span class="lang-en">Occasional notes on search agents, RL post-training, and generative retrieval ablations.</span>
+      <span class="lang-zh">记录关于搜索智能体、RL 后训练机制推导与生成式检索消融实验的研究手记。</span>
+    </p>
+
+    <ul class="post-list">
+      <li class="post-item">
+        <div class="post-meta">2026-11-24 · RL &amp; Search Agents · 5 min read</div>
+        <a class="post-link-title" href="posts/echospec-grpo.html">
+          <span class="lang-en">Why Group Std Normalization Silently Cancels Risk Penalties in Search Agent RL</span>
+          <span class="lang-zh">为什么标准 GRPO 的组内标准差归一化会抵消错误惩罚 λ？</span>
+        </a>
+        <p class="post-excerpt">
+          <span class="lang-en">An algebraic derivation showing how dividing by group σ erases asymmetric hallucination penalties in binary/abstention regimes, with an interactive comparison against scale-preserving advantages.</span>
+          <span class="lang-zh">从代数消元角度解释为什么在标准 GRPO 中调大错误惩罚系数 λ 无法诱导模型学会拒答，并附可交互曲线对比保尺度优势。</span>
+        </p>
+      </li>
+
+      <li class="post-item">
+        <div class="post-meta">2026-11-18 · Agent Search &amp; VOI · 6 min read</div>
+        <a class="post-link-title" href="posts/deprobe-voi.html">
+          <span class="lang-en">Staleness ≠ Value of Information: Online Probing for Drifting Agent Catalogs</span>
+          <span class="lang-zh">陈旧度不等于信息价值：能力漂移下的 Agent 搜索在线探测决策</span>
+        </a>
+        <p class="post-excerpt">
+          <span class="lang-en">Why TTL and uncertainty-first rules waste execution probes on hopeless candidates, and how closed-form Beta-Bernoulli Value of Information balances flip probability and future query reuse.</span>
+          <span class="lang-zh">剖析为什么按缓存过期时间（TTL）或最大方差重测会浪费探测预算，以及 DeProbe 如何用闭式 Beta-Bernoulli 信息价值做在线停机决策。</span>
+        </p>
+      </li>
+
+      <li class="post-item" style="border-bottom: none;">
+        <div class="post-meta">2026-11-05 · Generative Retrieval · 7 min read</div>
+        <a class="post-link-title" href="posts/minionesearch-ablations.html">
+          <span class="lang-en">Lessons from 72 Generative Retrieval Ablations: Prefix-Copy Shortcuts &amp; Tree Credit</span>
+          <span class="lang-zh">端到端生成式搜索 72 组消融复盘：前缀复制捷径与前缀树信用分配</span>
+        </a>
+        <p class="post-excerpt">
+          <span class="lang-en">Two counter-intuitive findings from scaling Semantic ID search to 500K documents: why feeding Query SID hurts recall by 3.03 pp, and how TPMA resolves shared-prefix gradient conflict.</span>
+          <span class="lang-zh">总结 MiniOneSearch 在 50 万文档规模上的两个核心实证发现：输入端 Query SID 为何会诱发注意力复制捷径，以及前缀树边际优势（TPMA）的无偏性证明。</span>
+        </p>
+      </li>
+    </ul>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="index.html">← Back to about</a></span>
+  </footer>
+</body>
+</html>

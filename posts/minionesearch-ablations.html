@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>72 Generative Retrieval Ablations · Shihao Yang</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="../styles.css" />
+  <script src="../site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="../index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="../publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="../projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="../blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article>
+      <div class="article-header">
+        <a href="../blog.html" class="article-back">← Back to notes</a>
+        <h1 class="article-title">Lessons from 72 Generative Retrieval Ablations: Prefix-Copy Shortcuts &amp; Tree Credit</h1>
+        <div class="article-byline">November 5, 2026 · Shihao Yang · Code: <a href="https://github.com/unihsy/MiniOneSearch" target="_blank" rel="noopener">MiniOneSearch</a> · <a href="https://zhuanlan.zhihu.com/p/2108150340218512947" target="_blank" rel="noopener">Full Zhihu Post (中文长文)</a></div>
+      </div>
+
+      <div class="article-content">
+        <p>
+          Autoregressive generative retrieval maps each corpus document to a discrete hierarchy of Semantic IDs (SIDs)—typically $L=3$ or $4$ residual codebook tokens—and trains a language model to decode relevant document IDs directly from user context and query text. While conceptually appealing, reproducing strong gains over mature multi-stage retrieval-and-ranking cascades turns out to hinge on several subtle design choices.
+        </p>
+        <p>
+          In <a href="https://github.com/unihsy/MiniOneSearch" target="_blank" rel="noopener">MiniOneSearch</a>, we ran 72 controlled ablations across 11K–500K forward-causal search splits on Qwen3 (0.6B–8B). Below is a concise summary of three findings that contradicted our initial intuitions.
+        </p>
+
+        <h2>1. Why Feeding Query SIDs Hurts Recall (+3.03 pp R@10 Upon Removal)</h2>
+        <p>
+          Since documents are indexed as RQ-OPQ Semantic IDs, it is tempting to quantize the query into the same SID space and prepend those query SID tokens to the prompt as an explicit alignment hint.
+        </p>
+        <p>
+          A $2 \times 2$ orthogonal ablation (with/without raw query text $\times$ with/without quantized Query SID) revealed that including Query SIDs consistently degraded retrieval, and <strong>removing Query SID improved R@10 by +3.03 percentage points</strong>. Inspecting beam trajectories showed why:
+        </p>
+        <ul>
+          <li>On easy head queries where query and target document embeddings fall into the same top-level Voronoi cell, attention heads rapidly learn a trivial <strong>prefix-copy shortcut</strong>.</li>
+          <li>On ambiguous or personalized queries—where user history shifts true intent away from the surface query cluster—that learned copy bias prematurely locks step-1 beam search into the wrong subtree.</li>
+        </ul>
+
+        <h2>2. Codebook Uniformity vs. Prefix Predictability</h2>
+        <p>
+          Pushing codebook utilization toward perfect uniformity reduces leaf collisions at the bottom of the tree, yet over-regularizing uniformity splits semantically cohesive document neighborhoods across arbitrary code boundaries. Balancing reconstruction fidelity, query–document contrastive alignment, and moderate entropy regularization (<code>KHQE-RQ-OPQ</code>) proved essential: semantic predictability at levels 1–2 matters more for beam survival than zero collision at level 4.
+        </p>
+
+        <h2>3. Tree-Structured Prefix Marginal Advantage (TPMA)</h2>
+        <p>
+          During GRPO post-training, a group of $G$ sampled SID sequences for a query naturally forms a shallow prefix trie. Frequently, a positive hit <code>[c1, c2, c3+]</code> ($r=1$) and a negative miss <code>[c1, c2, c3-]</code> ($r=0$) share the exact same valid prefix <code>[c1, c2]</code>.
+        </p>
+        <p>
+          Broadcasting sequence-level negative advantages across every token of <code>[c1, c2, c3-]</code> penalizes the model for choosing the <em>correct</em> coarse cluster <code>[c1, c2]</code>. Defining each prefix node's value $V(p)$ as the empirical mean reward of rollouts in its subtree $\mathcal{T}(p)$ yields a clean marginal credit assignment:
+        </p>
+        <p>
+          $$A_{g, t} = V(p_{t+1}) - V(p_t), \qquad V(p) = \frac{1}{|\mathcal{T}(p)|} \sum_{y \in \mathcal{T}(p)} r(y).$$
+        </p>
+        <p>
+          By telescoping sum over $t = 0, \dots, L-1$:
+        </p>
+        <p>
+          $$\sum_{t=0}^{L-1} A_{g,t} = V(y_g) - V(\varnothing) = r(y_g) - \bar{r},$$
+        </p>
+        <p>
+          preserving exact group-level unbiasedness while localizing negative gradients strictly to the step where the beam branched away from relevant documents.
+        </p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="../blog.html">← All notes</a></span>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+</body>
+</html>

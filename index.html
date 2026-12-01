@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shihao Yang (杨世豪)</title>
+  <meta name="description" content="Shihao Yang — Graduate student at Tsinghua University working on Search Agents, Reinforcement Learning, and Generative Information Retrieval." />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="index.html" class="active"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="blog.html"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Profile Bio -->
+    <section class="profile-section">
+      <div class="profile-text">
+        <h1 class="profile-name">
+          Shihao Yang <span class="cn">杨世豪</span>
+        </h1>
+        <div class="profile-affil">
+          <span class="lang-en">M.Eng. Student · Institute for Network Sciences and Cyberspace, Tsinghua University</span>
+          <span class="lang-zh">清华大学 网络科学与网络空间研究院 · 硕士研究生</span>
+        </div>
+
+        <div class="profile-bio lang-en">
+          <p>
+            I am a first-year master's student at <a href="https://www.insc.tsinghua.edu.cn/" target="_blank" rel="noopener">Tsinghua University</a> (2026–2028, recommended admission). Prior to Tsinghua, I received my B.Eng. in Data Science and Big Data Technology from the School of Computer Science at <a href="https://cse.csu.edu.cn/" target="_blank" rel="noopener">Central South University</a>, where I ranked 3rd out of 116 students and received the National Scholarship.
+          </p>
+          <p>
+            My current research focuses on <strong>search agents</strong>, <strong>reinforcement learning post-training</strong>, and <strong>generative information retrieval</strong>. Specifically, I study how language agents gather and weigh conflicting evidence under noisy retrieval and how to assign fine-grained credit across multi-step decisions. During my undergraduate years, I also worked on acoustic sensing and privacy-preserving mobile crowdsensing.
+          </p>
+        </div>
+
+        <div class="profile-bio lang-zh">
+          <p>
+            我是清华大学网络科学与网络空间研究院 2026 级硕士研究生（推免直录）。本科毕业于中南大学计算机学院数据科学与大数据技术专业（专业排名 3/116，获国家奖学金、湖南省优秀毕业生）。
+          </p>
+          <p>
+            我目前的研究兴趣主要集中在 <strong>Search Agent（搜索智能体）</strong>、<strong>强化学习后训练（RLVR）</strong> 以及 <strong>端到端生成式检索（Generative Retrieval）</strong>，重点关注智能体如何在噪声与冲突上下文中主动核验证据，以及多步序列决策的细粒度信用分配。本科期间亦参与智能声学感知与群智感知数据隐私方向的研究工作。
+          </p>
+        </div>
+
+        <div class="profile-links">
+          <button type="button" class="inline-link" id="copyEmail">Email: shyang_thu@163.com</button>
+          <span>/</span>
+          <a href="https://scholar.google.com/citations?user=CriZ7_4AAAAJ" target="_blank" rel="noopener">Google Scholar</a>
+          <span>/</span>
+          <a href="https://github.com/unihsy" target="_blank" rel="noopener">GitHub</a>
+          <span>/</span>
+          <a href="https://zhuanlan.zhihu.com/p/2108150340218512947" target="_blank" rel="noopener">Zhihu</a>
+        </div>
+      </div>
+
+      <div class="profile-photo-col">
+        <img src="assets/profile.jpg" alt="Shihao Yang at Tsinghua University" class="profile-photo" />
+        <div class="photo-caption">
+          <span class="lang-en">Tsinghua Campus, Beijing</span>
+          <span class="lang-zh">北京 · 清华园</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- News -->
+    <section class="sec-block">
+      <h2 class="sec-heading">
+        <span class="lang-en">News</span>
+        <span class="lang-zh">动态</span>
+      </h2>
+      <div class="news-list">
+        <div class="news-row">
+          <span class="news-date">2026.11</span>
+          <span class="news-body">
+            <span class="lang-en">Released <a href="https://arxiv.org/pdf/2611.20034" target="_blank" rel="noopener">EchoSpec</a> preprint and <a href="https://github.com/unihsy/EchoSpec" target="_blank" rel="noopener">code</a> on training search agents to verify evidence under paraphrased false echoes.</span>
+            <span class="lang-zh">公开一作预印本 <a href="https://arxiv.org/pdf/2611.20034" target="_blank" rel="noopener">EchoSpec</a> 与开源代码，探讨搜索智能体抗“假回声”盲从与保尺度 GRPO 训练。</span>
+          </span>
+        </div>
+        <div class="news-row">
+          <span class="news-date">2026.11</span>
+          <span class="news-body">
+            <span class="lang-en">Completed course research paper <a href="assets/papers/deprobe_agent_search.pdf" target="_blank" rel="noopener">DeProbe</a> on decision-aware execution probing for drifting agent catalogs.</span>
+            <span class="lang-zh">完成研究生学术写作课程论文 <a href="assets/papers/deprobe_agent_search.pdf" target="_blank" rel="noopener">DeProbe</a>（能力漂移下面向 Agent 搜索的在线信息价值探测）。</span>
+          </span>
+        </div>
+        <div class="news-row">
+          <span class="news-date">2026.10</span>
+          <span class="news-body">
+            <span class="lang-en">Open-sourced <a href="https://github.com/unihsy/MiniOneSearch" target="_blank" rel="noopener">MiniOneSearch</a>, an end-to-end generative search framework with 72 controlled ablations up to 500K documents.</span>
+            <span class="lang-zh">开源端到端生成式搜索系统 <a href="https://github.com/unihsy/MiniOneSearch" target="_blank" rel="noopener">MiniOneSearch</a> 及 <a href="https://zhuanlan.zhihu.com/p/2108150340218512947" target="_blank" rel="noopener">实验拆解长文</a>。</span>
+          </span>
+        </div>
+        <div class="news-row">
+          <span class="news-date">2026.09</span>
+          <span class="news-body">
+            <span class="lang-en">Matriculated at the Institute for Network Sciences and Cyberspace, Tsinghua University.</span>
+            <span class="lang-zh">入学清华大学网络科学与网络空间研究院攻读硕士学位。</span>
+          </span>
+        </div>
+        <div class="news-row">
+          <span class="news-date">2026.06</span>
+          <span class="news-body">
+            <span class="lang-en">Graduated from Central South University (Rank 3/116) as an Outstanding Graduate of Hunan Province.</span>
+            <span class="lang-zh">本科毕业于中南大学计算机学院（排名 3/116），获评湖南省普通高等学校优秀毕业生。</span>
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Selected Publications -->
+    <section class="sec-block">
+      <h2 class="sec-heading">
+        <span class="lang-en">Selected Research</span>
+        <span class="lang-zh">代表性工作</span>
+        <a href="publications.html" class="more-link">
+          <span class="lang-en">full publication list (8) →</span>
+          <span class="lang-zh">查看全部论文 (8) →</span>
+        </a>
+      </h2>
+
+      <ul class="bib-list">
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag primary">arXiv '26</span></div>
+          <div class="bib-main">
+            <div class="bib-title">EchoSpec: Training Search Agents to Weigh Evidence Above Echoes</div>
+            <div class="bib-authors"><span class="me">Shihao Yang</span>, C. Zeng, X. Li</div>
+            <div class="bib-venue">arXiv preprint arXiv:2611.20034, 2026</div>
+            <div class="bib-links">
+              <button type="button" class="bib-btn" onclick="toggleDrawer('abs-echo')">Abs</button>
+              <a class="bib-btn" href="https://arxiv.org/pdf/2611.20034" target="_blank" rel="noopener">arXiv</a>
+              <a class="bib-btn" href="assets/papers/echospec.pdf" target="_blank" rel="noopener">PDF</a>
+              <a class="bib-btn" href="https://github.com/unihsy/EchoSpec" target="_blank" rel="noopener">Code</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('bib-echo')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="abs-echo">
+              RL-trained search agents flip 58.6–72.9% of answers under paraphrased false echoes and rarely abstain (≤0.2%). We trace this failure to echo crowding inducing early search termination and prove that standard GRPO group std-normalization cancels asymmetric error penalties λ. EchoSpec combines verification SFT with asynchronous scale-preserving GRPO and evidence-gated rewards, reducing 8-echo deference on Qwen2.5-7B to 28.9% (12.8% with TrustRAG) and transferring zero-shot to BGE and BM25.
+            </div>
+            <div class="bib-drawer" id="bib-echo">
+              <pre>@article{yang2026echospec,
+  title={EchoSpec: Training Search Agents to Weigh Evidence Above Echoes},
+  author={Yang, Shihao and Zeng, C. and Li, X.},
+  journal={arXiv preprint arXiv:2611.20034},
+  year={2026}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag primary">Paper '26</span></div>
+          <div class="bib-main">
+            <div class="bib-title">When Is a Measurement Worth Refreshing? Decision-Aware Probing for Agent Search</div>
+            <div class="bib-authors"><span class="me">Shihao Yang</span></div>
+            <div class="bib-venue">Graduate Research Paper (Academic Writing Course, 3p body + Appendix), Tsinghua University, 2026</div>
+            <div class="bib-links">
+              <button type="button" class="bib-btn" onclick="toggleDrawer('abs-deprobe')">Abs</button>
+              <a class="bib-btn" href="assets/papers/deprobe_agent_search.pdf" target="_blank" rel="noopener">PDF</a>
+              <a class="bib-btn" href="posts/deprobe-voi.html">Note</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('bib-deprobe')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="abs-deprobe">
+              Semantic agent descriptions often misrepresent true execution capability under model and tool drift, while live probing is costly. DeProbe maintains aging Beta-Bernoulli capability beliefs from past probes and schedules parallel test batches by their net Value of Information across both the current query and future queries reusing cached outcomes. Across AgentSearchBench and a live 500-agent catalog on 2×A800 GPUs, DeProbe improves selection quality by up to 5.4% and cuts probing cost by up to 26%.
+            </div>
+            <div class="bib-drawer" id="bib-deprobe">
+              <pre>@misc{yang2026deprobe,
+  title={When Is a Measurement Worth Refreshing? Decision-Aware Probing for Agent Search},
+  author={Yang, Shihao},
+  note={Graduate Research Paper, Tsinghua University},
+  year={2026}
+}</pre>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </section>
+
+    <!-- Education -->
+    <section class="sec-block">
+      <h2 class="sec-heading">
+        <span class="lang-en">Education</span>
+        <span class="lang-zh">教育背景</span>
+      </h2>
+      <div class="edu-list">
+        <div class="edu-item">
+          <div>
+            <strong><span class="lang-en">Tsinghua University</span><span class="lang-zh">清华大学</span></strong>
+            <div class="edu-sub">
+              <span class="lang-en">M.Eng. in Electronic Information, Institute for Network Sciences and Cyberspace (Recommended Admission)</span>
+              <span class="lang-zh">网络科学与网络空间研究院 · 电子信息全日制硕士（推免）</span>
+            </div>
+          </div>
+          <div class="edu-year">2026 – 2028</div>
+        </div>
+
+        <div class="edu-item">
+          <div>
+            <strong><span class="lang-en">Central South University</span><span class="lang-zh">中南大学</span></strong>
+            <div class="edu-sub">
+              <span class="lang-en">B.Eng. in Data Science and Big Data Technology, School of Computer Science · Rank 3/116 (Top 3%), National Scholarship</span>
+              <span class="lang-zh">计算机学院 · 数据科学与大数据技术工学学士 · 专业排名 3/116（前 3%），国家奖学金</span>
+            </div>
+          </div>
+          <div class="edu-year">2022 – 2026</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span>Last updated: November 2026</span>
+  </footer>
+</body>
+</html>

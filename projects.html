@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Projects · Shihao Yang</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="projects.html" class="active"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="blog.html"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1 class="page-title">
+      <span class="lang-en">Open-Source Projects &amp; Systems</span>
+      <span class="lang-zh">开源系统与研究项目</span>
+    </h1>
+    <p class="page-subtitle">
+      <span class="lang-en">Codebases and empirical testbeds for generative retrieval and search agents.</span>
+      <span class="lang-zh">围绕端到端生成式检索与搜索智能体构建的开源框架及评测基准。</span>
+    </p>
+
+    <!-- Project 1: MiniOneSearch -->
+    <article class="project-entry">
+      <div class="project-header">
+        <h2 class="project-title">MiniOneSearch: End-to-End Generative Search Framework</h2>
+        <span class="project-meta">2026 · PyTorch / CUDA CSR / Qwen3</span>
+      </div>
+
+      <div class="project-body lang-en">
+        <p>
+          An independent open-source framework investigating end-to-end generative retrieval on KuaiSearch with Qwen3 backbones (0.6B–8B). Instead of treating Semantic ID (SID) quantization, supervised fine-tuning, and RL post-training in isolation, MiniOneSearch provides a unified testbed across four forward-causal benchmarks (11K to 500K documents) and 72 controlled ablations.
+        </p>
+        <ul>
+          <li><strong>Semantic ID Quantization (KHQE-RQ-OPQ):</strong> Five-loss aligned residual quantization characterizing the empirical trade-off between codebook uniformity and downstream autoregressive learnability.</li>
+          <li><strong>Shortcut Diagnosis:</strong> Orthogonal 2×2 ablations isolate a <em>Query-SID prefix-copy shortcut</em>—removing quantized Query SIDs from the input improves R@10 by +3.03 pp.</li>
+          <li><strong>Post-Training &amp; Decoding:</strong> Tree-structured prefix marginal credit assignment (SP-TPMA-GRPO) paired with branchless GPU CSR Prefix-Trie constrained beam decoding; achieves +83.5% and +38.2% NDCG@10 gains on head-exact and personalized-ambiguous queries over Score-Fusion cascades at 500K scale.</li>
+        </ul>
+      </div>
+
+      <div class="project-body lang-zh">
+        <p>
+          基于 KuaiSearch 与 Qwen3（0.6B–8B）独立构建的端到端生成式搜索开源框架。通过 11K–500K 四套严格前向因果基准与 72 组受控消融，系统性拆解语义 ID（SID）检索在真实搜索场景下超越传统多级级联（Score-Fusion）的关键条件。
+        </p>
+        <ul>
+          <li><strong>语义 ID 量化（KHQE-RQ-OPQ）：</strong>五路损失联合对齐的残差量化方案，揭示 SID 码本均匀度与下游自回归可预测性之间的权衡规律。</li>
+          <li><strong>捷径定位：</strong>通过 2×2 正交消融定位“Query SID 前缀复制捷径”，移除输入端 Query SID 后 R@10 反而提升 +3.03 pp。</li>
+          <li><strong>后训练与约束解码：</strong>提出前缀树边际优势信用分配（SP-TPMA-GRPO）与无分支 GPU CSR 前缀树约束解码，50 万文档库上头部精确与个性化歧义查询 NDCG@10 较级联基线分别提升 83.5% 与 38.2%。</li>
+        </ul>
+      </div>
+
+      <div class="bib-links">
+        <a class="bib-btn" href="https://github.com/unihsy/MiniOneSearch" target="_blank" rel="noopener">GitHub</a>
+        <a class="bib-btn" href="https://zhuanlan.zhihu.com/p/2108150340218512947" target="_blank" rel="noopener">Zhihu Write-up</a>
+        <a class="bib-btn" href="posts/minionesearch-ablations.html">Technical Note</a>
+      </div>
+    </article>
+
+    <!-- Project 2: EchoSpec -->
+    <article class="project-entry">
+      <div class="project-header">
+        <h2 class="project-title">EchoSpec: Counterfactual Echo Evaluation &amp; Async GRPO for Search Agents</h2>
+        <span class="project-meta">2026 · vLLM / Async RL / Wiki-21M</span>
+      </div>
+
+      <div class="project-body lang-en">
+        <p>
+          Training and evaluation suite for testing whether multi-turn RL search agents verify evidence or blindly repeat paraphrased misinformation ("false echoes") crowding top retrieval slots.
+        </p>
+        <ul>
+          <li>Constructs five symmetric corpus-transformation specifications over 21M Wikipedia passages without surface-level artifacts.</li>
+          <li>Implements asynchronous multi-turn rollout collection coupled with evidence-gated rewards and scale-preserving GRPO across Qwen2.5-3B/7B and Llama-3.1-8B.</li>
+        </ul>
+      </div>
+
+      <div class="project-body lang-zh">
+        <p>
+          面向多轮检索智能体的反事实“假回声”鲁棒性评测与异步强化学习训练套件。
+        </p>
+        <ul>
+          <li>基于 21M 维基百科语料构建五类对称语义变换规约，消除句式或长度捷径。</li>
+          <li>实现解耦式异步多轮检索采样、证据门控奖励与去标准差保尺度 GRPO，在 Qwen2.5-3B/7B 与 Llama-3.1-8B 上验证跨检索器零样本泛化。</li>
+        </ul>
+      </div>
+
+      <div class="bib-links">
+        <a class="bib-btn" href="https://github.com/unihsy/EchoSpec" target="_blank" rel="noopener">GitHub</a>
+        <a class="bib-btn" href="https://arxiv.org/pdf/2611.20034" target="_blank" rel="noopener">arXiv</a>
+        <a class="bib-btn" href="posts/echospec-grpo.html">Technical Note</a>
+      </div>
+    </article>
+
+    <!-- Project 3: DeProbe -->
+    <article class="project-entry">
+      <div class="project-header">
+        <h2 class="project-title">DeProbe: Online Value-of-Information Controller for Agent Search</h2>
+        <span class="project-meta">2026 · Bayesian VOI / Live 500-Agent Testbed</span>
+      </div>
+
+      <div class="project-body lang-en">
+        <p>
+          Lightweight inline controller (~2 ms CPU overhead per query) sitting between candidate agent retrieval and remote execution. Tracks aging execution evidence via closed-form Beta-Bernoulli updates and dispatches parallel verification probes only when expected top-1 selection gain plus future query reuse outweighs probing cost.
+        </p>
+      </div>
+
+      <div class="project-body lang-zh">
+        <p>
+          部署于候选 Agent 检索与远程执行之间的轻量级在线控制器（单次查询 CPU 开销约 2 ms）。基于闭式 Beta-Bernoulli 时间衰减信念与跨查询证据复用，动态判断何时值得发起并行探测、何时立即停止并执行最优候选。
+        </p>
+      </div>
+
+      <div class="bib-links">
+        <a class="bib-btn" href="assets/papers/deprobe_agent_search.pdf" target="_blank" rel="noopener">Paper PDF</a>
+        <a class="bib-btn" href="posts/deprobe-voi.html">Interactive Note</a>
+      </div>
+    </article>
+
+    <!-- Project 4: OPD & MOPD Presentation (Trustworthy ML) -->
+    <article class="project-entry" style="border-bottom: none;">
+      <div class="project-header">
+        <h2 class="project-title">On-Policy Distillation &amp; Multi-Teacher Consolidation</h2>
+        <span class="project-meta">2026 · Trustworthy ML Course Presentation · Tsinghua</span>
+      </div>
+
+      <div class="project-body lang-en">
+        <p>
+          Final presentation for Tsinghua's <em>Trustworthy Machine Learning</em> (Autumn 2026), synthesizing dense post-training alignment and multi-domain capability consolidation in modern LLMs alongside a fully programmatic slide-generation workflow.
+        </p>
+        <ul>
+          <li><strong>Technical Synthesis:</strong> Contrasts off-policy KD (exposure bias) and sparse outcome RL (sequence-wide false blame) against On-Policy Distillation (OPD) and Multi-Teacher Consolidation (MOPD), analyzing Top-K logit supervision trade-offs and practical training pitfalls (foreign-teacher crashes, unnormalized Top-K bias, entropy collapse, and async prefill disaggregation).</li>
+          <li><strong>Zero-Hand Slide Pipeline:</strong> Compiled 100% programmatically with zero manual GUI clicks via declarative <code>python-pptx</code> layouts, 2× Retina headless SVG diagram rendering, border flood-fill icon matting, and automated COM visual auditing.</li>
+        </ul>
+      </div>
+
+      <div class="project-body lang-zh">
+        <p>
+          清华大学《机器学习安全》（Trustworthy Machine Learning，2026 秋）期末展示项目，系统梳理现代大模型稠密后训练对齐与多教师能力融合（OPD &amp; MOPD），并实践全代码化零手调幻灯片生成管线。
+        </p>
+        <ul>
+          <li><strong>技术脉络梳理：</strong>对比 Off-Policy KD（暴露偏差）、稀疏结果 RL（整句误伤）与 On-Policy Distillation（单次并行 Teacher Prefill 稠密监督），剖析 Top-K Logits 监督带宽权衡、多领域教师策略空间融合（MOPD）及四类典型训练崩塌根因与解法。</li>
+          <li><strong>全自动幻灯片编译管线：</strong>全程 0 次手动点击，结合 2× Retina 矢量图表渲染、图像边缘漫水抠图、<code>python-pptx</code> 声明式网格排版与无头 PowerPoint COM 视觉巡检自动生成 10 页展示文稿。</li>
+        </ul>
+      </div>
+
+      <div class="bib-links">
+        <a class="bib-btn" href="assets/slides/opd_mopd_slides.pdf" target="_blank" rel="noopener">View Slides</a>
+        <a class="bib-btn" href="assets/slides/opd_mopd_slides.pdf" download="ShihaoYang_OPD_MOPD_Slides.pdf">Download PDF</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="index.html">← Back to about</a></span>
+  </footer>
+</body>
+</html>

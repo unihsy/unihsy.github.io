@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Staleness ≠ Value of Information · Shihao Yang</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="../styles.css" />
+  <script src="../site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="../index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="../publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="../projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="../blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article>
+      <div class="article-header">
+        <a href="../blog.html" class="article-back">← Back to notes</a>
+        <h1 class="article-title">Staleness ≠ Value of Information: Online Probing for Drifting Agent Catalogs</h1>
+        <div class="article-byline">November 18, 2026 · Shihao Yang · Companion note to <a href="../assets/papers/deprobe_agent_search.pdf" target="_blank" rel="noopener">DeProbe (PDF)</a></div>
+      </div>
+
+      <div class="article-content">
+        <p>
+          Agent search differs from classical document search in two fundamental ways: static tool descriptions frequently misrepresent true execution capability, and capability <em>drifts</em> over time as remote providers update prompts, swap quantized checkpoints, or modify MCP dependencies.
+        </p>
+        <p>
+          Running sandboxed test tasks ("execution probes") provides direct evidence, yet probing every retrieved candidate on every query is far too slow and expensive. Once we maintain a shared cache of past probe records, the core online control question becomes: <strong>which cached records can we trust as-is, which contenders justify fresh probes, and when should we stop?</strong>
+        </p>
+
+        <h2>Why Freshness-First (TTL) and Variance-First Rules Waste Budget</h2>
+        <p>
+          Suppose a query for detecting Python memory leaks retrieves three candidate agents:
+        </p>
+        <ul>
+          <li><strong>Agent A:</strong> 84% success over 60 tests recorded 1 day ago (current leader).</li>
+          <li><strong>Agent B:</strong> 81% success over 30 tests recorded 10 days ago (close runner-up).</li>
+          <li><strong>Agent C:</strong> 55% success over 300 tests recorded 30 days ago (stale, low capability).</li>
+        </ul>
+        <p>
+          An age-driven or TTL policy immediately refreshes <strong>C</strong> because its record is 30 days old. Yet even with substantial drift uncertainty, C has under a $0.1\%$ chance of overtaking A—meaning a probe on C has near-zero decision value. Conversely, probing <strong>B</strong> has a realistic chance of flipping the top-1 selection, especially if future similar queries can reuse the refreshed outcome.
+        </p>
+
+        <!-- Interactive VOI Plot -->
+        <div class="article-figure">
+          <div class="fig-controls">
+            <div>
+              <label><span>Contender B record age (days)</span><strong id="vAge">10 d</strong></label>
+              <input type="range" id="sAge" min="1" max="35" step="1" value="10" />
+            </div>
+            <div>
+              <label><span>Expected future query reuse</span><strong id="vReuse">4 queries</strong></label>
+              <input type="range" id="sReuse" min="0" max="10" step="1" value="4" />
+            </div>
+          </div>
+          <canvas id="voiPlot" width="680" height="220" style="width:100%;height:220px;display:block;"></canvas>
+          <div class="fig-caption" id="voiCap"></div>
+        </div>
+
+        <h2>Closed-Form Beta-Bernoulli Valuation</h2>
+        <p>
+          In DeProbe, each historical record $e = (a, p_e, y_e, s_e)$ receives an age- and update-discounted weight:
+        </p>
+        <p>
+          $$w_e(q, t) = \operatorname{sim}(p_e, q)\,e^{-(t - s_e)/\tau}\,\rho^{u_e},$$
+        </p>
+        <p>
+          yielding Beta posterior parameters $(\alpha_{a,q}, \beta_{a,q})$ whose variance naturally widens as evidence ages back toward the calibrated retriever prior. A candidate batch of $n$ tests produces $S \in \{0, \dots, n\}$ successes under a Beta-Binomial distribution, giving an exact finite-sum single-query selection gain $\Delta_q(a, n)$ plus amortized horizon reuse $R_q(a, n)$:
+        </p>
+        <p>
+          $$G_q(a, n) = \Delta_q(a, n) + R_q(a, n) - \lambda\,c(a, n).$$
+        </p>
+        <p>
+          Because Beta-Binomial updates are closed-form, evaluating all candidate batch sizes takes roughly <strong>2 ms per query</strong> on a single CPU core—allowing DeProbe to sit inline on the serving path while cutting probe spend by up to 26% at matched selection quality.
+        </p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="../blog.html">← All notes</a></span>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script>
+    function logGamma(z) {
+      if (z < 7) {
+        let s = 1, zz = z;
+        while (zz < 7) { s *= zz; zz += 1; }
+        return logGamma(zz) - Math.log(s);
+      }
+      return (z - 0.5) * Math.log(z) - z + 0.5 * Math.log(2 * Math.PI) + 1 / (12 * z);
+    }
+    function expectedGain(ageDays) {
+      const eff = 30 * Math.exp(-ageDays / 20.0);
+      const a = 1.0 + eff * 0.81, b = 1.0 + eff * 0.19, n = 10, muA = 0.84;
+      const lb = logGamma(a) + logGamma(b) - logGamma(a + b);
+      let g = 0;
+      for (let s = 0; s <= n; s++) {
+        const lc = logGamma(n + 1) - logGamma(s + 1) - logGamma(n - s + 1);
+        const lp = lc + logGamma(a + s) + logGamma(b + n - s) - logGamma(a + b + n) - lb;
+        const post = (a + s) / (a + b + n);
+        if (post > muA) g += Math.exp(lp) * (post - muA);
+      }
+      return g * 100;
+    }
+    function drawVoi() {
+      const age = parseFloat(document.getElementById("sAge").value);
+      const reuse = parseFloat(document.getElementById("sReuse").value);
+      document.getElementById("vAge").textContent = age + " d";
+      document.getElementById("vReuse").textContent = reuse + (reuse === 1 ? " query" : " queries");
+
+      const g1 = expectedGain(age);
+      const gTot = g1 * (1 + 0.28 * reuse);
+      const cost = 0.42;
+      document.getElementById("voiCap").textContent =
+        `Figure 1: Expected gain (pp) of a 10-test probe on contender B as its cached record ages. At ${age}d with ${reuse} reuse queries, total value is +${gTot.toFixed(2)} pp vs. cost ${cost.toFixed(2)} pp → ${gTot > cost ? "Probe B" : "Skip probing & execute A"}.`;
+
+      const c = document.getElementById("voiPlot");
+      const ctx = c.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const W = c.getBoundingClientRect().width || 640, H = 220;
+      c.width = W * dpr; c.height = H * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      const grid = dark ? "#2a2f3a" : "#e5e7eb";
+      const muted = dark ? "#9ca3af" : "#6b7280";
+      const cSingle = dark ? "#9ca3af" : "#6b7280";
+      const cTot = dark ? "#60a5fa" : "#1d4ed8";
+      const cCost = dark ? "#f87171" : "#b91c1c";
+
+      const pL = 46, pR = 20, pT = 16, pB = 32;
+      const pw = W - pL - pR, ph = H - pT - pB;
+      const xOf = d => pL + ((d - 1) / 34) * pw;
+      const yOf = v => pT + ((2.5 - Math.min(2.5, v)) / 2.5) * ph;
+
+      ctx.strokeStyle = grid; ctx.lineWidth = 1;
+      [0, 0.5, 1.0, 1.5, 2.0, 2.5].forEach(y => {
+        ctx.beginPath(); ctx.moveTo(pL, yOf(y)); ctx.lineTo(W - pR, yOf(y)); ctx.stroke();
+        ctx.fillStyle = muted; ctx.font = "11px monospace"; ctx.textAlign = "right";
+        ctx.fillText(y.toFixed(1), pL - 7, yOf(y) + 4);
+      });
+
+      ctx.strokeStyle = cCost; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(pL, yOf(cost)); ctx.lineTo(W - pR, yOf(cost)); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = cSingle; ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let d = 1; d <= 35; d++) {
+        const y = expectedGain(d);
+        if (d === 1) ctx.moveTo(xOf(d), yOf(y)); else ctx.lineTo(xOf(d), yOf(y));
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = cTot; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let d = 1; d <= 35; d++) {
+        const y = expectedGain(d) * (1 + 0.28 * reuse);
+        if (d === 1) ctx.moveTo(xOf(d), yOf(y)); else ctx.lineTo(xOf(d), yOf(y));
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = cTot; ctx.beginPath(); ctx.arc(xOf(age), yOf(gTot), 4, 0, 6.28); ctx.fill();
+
+      ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+      ctx.fillStyle = cTot; ctx.fillText("Total VOI w/ Reuse (Δq + Rq)", pL + 10, pT + 14);
+      ctx.fillStyle = cSingle; ctx.fillText("Single-Query Gain (Δq)", pL + 10, pT + 29);
+      ctx.fillStyle = cCost; ctx.fillText("Probe Cost Threshold (λc)", pL + 10, pT + 44);
+      ctx.fillStyle = muted; ctx.textAlign = "center"; ctx.fillText("Record Age (days)", pL + pw / 2, H - 8);
+    }
+    document.getElementById("sAge").addEventListener("input", drawVoi);
+    document.getElementById("sReuse").addEventListener("input", drawVoi);
+    window.addEventListener("resize", drawVoi);
+    window.addEventListener("sy-theme-change", drawVoi);
+    window.addEventListener("DOMContentLoaded", drawVoi);
+  </script>
+</body>
+</html>

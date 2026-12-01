@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Why Group Std Normalization Cancels Risk Penalties · Shihao Yang</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="../styles.css" />
+  <script src="../site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="../index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="../publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="../projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="../blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article>
+      <div class="article-header">
+        <a href="../blog.html" class="article-back">← Back to notes</a>
+        <h1 class="article-title">Why Group Std Normalization Silently Cancels Risk Penalties in Search Agent RL</h1>
+        <div class="article-byline">November 24, 2026 · Shihao Yang · Companion note to <a href="https://arxiv.org/pdf/2611.20034" target="_blank" rel="noopener">EchoSpec</a></div>
+      </div>
+
+      <div class="article-content">
+        <p>
+          When training multi-turn search agents with Reinforcement Learning with Verifiable Rewards (RLVR), standard binary outcome rewards ($+1$ for exact match, $0$ otherwise) create an obvious incentive problem: whenever the agent fails to find clean evidence—or encounters paraphrased misinformation ("false echoes")—guessing has strictly positive expected utility while abstaining yields zero.
+        </p>
+        <p>
+          A natural remedy from classical decision theory is to penalize ungrounded wrong answers by $-\lambda$ ($\lambda > 0$), reward grounded correct answers by $+1$, and assign $0$ to abstention. Under this payoff matrix, a rational agent should only commit to an answer when its posterior confidence exceeds the Bayes risk threshold:
+        </p>
+        <p>$$p^* = \frac{\lambda}{1 + \lambda}.$$</p>
+        <p>
+          Surprisingly, when we trained Qwen2.5 and Llama-3.1 search agents with standard <strong>GRPO</strong> under this asymmetric reward, abstention remained stuck at <strong>$\le 0.2\%$</strong> regardless of whether $\lambda$ was set to $0.5$, $2.0$, or $8.0$.
+        </p>
+
+        <h2>The Algebraic Cancellation Inside GRPO</h2>
+        <p>
+          Early in RL training—before the policy discovers abstention—almost every group of $G$ sampled trajectories for a prompt falls into two outcomes: correct ($+1$) with empirical fraction $p \in (0, 1)$, and wrong ($-\lambda$) with fraction $1 - p$.
+        </p>
+        <p>
+          Writing out the group mean $\mu$ and group standard deviation $\sigma$:
+        </p>
+        <p>
+          $$\mu = p \cdot 1 + (1 - p)(-\lambda) = p - (1 - p)\lambda,$$
+        </p>
+        <p>
+          $$1 - \mu = (1 - p)(1 + \lambda), \qquad -\lambda - \mu = -p(1 + \lambda),$$
+        </p>
+        <p>
+          $$\sigma = \sqrt{p(1-p)^2(1+\lambda)^2 + (1-p)p^2(1+\lambda)^2} = \sqrt{p(1-p)}\,(1 + \lambda).$$
+        </p>
+        <p>
+          Dividing centered rewards by $\sigma$ cancels $(1 + \lambda)$ identically in both numerator and denominator:
+        </p>
+        <p>
+          $$A_{\text{std}}(+1) = +\sqrt{\frac{1-p}{p}}, \qquad A_{\text{std}}(-\lambda) = -\sqrt{\frac{p}{1-p}}.$$
+        </p>
+        <blockquote>
+          Group Z-score normalization is invariant to positive affine transformations of two-point reward distributions. Increasing $\lambda$ stretches both the reward gap and $\sigma$ by the exact same factor $(1+\lambda)$, leaving the policy gradient completely unchanged.
+        </blockquote>
+
+        <!-- Subtle Distill-style Interactive Figure -->
+        <div class="article-figure">
+          <div class="fig-controls">
+            <div>
+              <label><span>Error penalty $\lambda$</span><strong id="vLam">3.0</strong></label>
+              <input type="range" id="sLam" min="0.2" max="10" step="0.2" value="3.0" />
+            </div>
+            <div>
+              <label><span>Group pass rate $p$</span><strong id="vP">0.50</strong></label>
+              <input type="range" id="sP" min="0.1" max="0.9" step="0.05" value="0.50" />
+            </div>
+          </div>
+          <canvas id="grpoPlot" width="680" height="220" style="width:100%;height:220px;display:block;"></canvas>
+          <div class="fig-caption" id="figCap"></div>
+        </div>
+
+        <h2>Scale-Preserving Advantage &amp; Evidence Gating</h2>
+        <p>
+          Removing the standard-deviation denominator—using mean-centered advantages $A_i = r_i - \mu$ alongside ratio clipping and K3 KL regularization—preserves the $(1 + \lambda)$ risk slope while still subtracting a zero-mean prompt baseline:
+        </p>
+<pre><code>def scale_preserving_advantage(rewards: torch.Tensor) -> torch.Tensor:
+    # rewards: [batch_size, group_size]
+    # Preserves exact (1 + lambda) penalty scale while removing prompt-level baseline
+    return rewards - rewards.mean(dim=-1, keepdim=True)</code></pre>
+        <p>
+          Paired with verification-trajectory SFT and evidence gating (which blocks ungrounded lucky guesses from collecting $+1$), scale-preserving GRPO reduces 8-echo blind deference on Qwen2.5-7B from 58.6–72.9% to <strong>28.9%</strong> (and <strong>12.8%</strong> when composed with inference-time TrustRAG filtering), while lifting true evidence reach from 7.1% to 25.8%.
+        </p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="../blog.html">← All notes</a></span>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+  <script>
+    function draw() {
+      const lam = parseFloat(document.getElementById("sLam").value);
+      const p = parseFloat(document.getElementById("sP").value);
+      document.getElementById("vLam").textContent = lam.toFixed(1);
+      document.getElementById("vP").textContent = p.toFixed(2);
+
+      const stdA = -Math.sqrt(p / (1 - p));
+      const spA = -p * (1 + lam);
+      document.getElementById("figCap").textContent =
+        `Figure 1: Negative advantage assigned to wrong rollouts at p = ${p.toFixed(2)}. Standard GRPO stays fixed at ${stdA.toFixed(2)} for all λ, whereas mean-centered scale-preserving advantage reaches ${spA.toFixed(2)} (Bayes abstention threshold = ${(100 * lam / (1 + lam)).toFixed(1)}%).`;
+
+      const c = document.getElementById("grpoPlot");
+      const ctx = c.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const W = c.getBoundingClientRect().width || 640;
+      const H = 220;
+      c.width = W * dpr; c.height = H * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      const grid = dark ? "#2a2f3a" : "#e5e7eb";
+      const muted = dark ? "#9ca3af" : "#6b7280";
+      const cStd = dark ? "#f87171" : "#b91c1c";
+      const cSp = dark ? "#60a5fa" : "#1d4ed8";
+
+      const pL = 46, pR = 20, pT = 16, pB = 32;
+      const pw = W - pL - pR, ph = H - pT - pB;
+      const xOf = l => pL + ((l - 0.2) / 9.8) * pw;
+      const yOf = v => pT + ((0.5 - v) / 11.0) * ph;
+
+      ctx.strokeStyle = grid; ctx.lineWidth = 1;
+      [0, -2, -4, -6, -8, -10].forEach(y => {
+        ctx.beginPath(); ctx.moveTo(pL, yOf(y)); ctx.lineTo(W - pR, yOf(y)); ctx.stroke();
+        ctx.fillStyle = muted; ctx.font = "11px monospace"; ctx.textAlign = "right";
+        ctx.fillText(y, pL - 7, yOf(y) + 4);
+      });
+
+      ctx.strokeStyle = cStd; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(xOf(0.2), yOf(stdA)); ctx.lineTo(xOf(10), yOf(stdA)); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.strokeStyle = cSp; ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let l = 0.2; l <= 10.01; l += 0.2) {
+        const y = Math.max(-10.5, -p * (1 + l));
+        if (l < 0.25) ctx.moveTo(xOf(l), yOf(y)); else ctx.lineTo(xOf(l), yOf(y));
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = cStd; ctx.beginPath(); ctx.arc(xOf(lam), yOf(stdA), 4, 0, 6.28); ctx.fill();
+      ctx.fillStyle = cSp; ctx.beginPath(); ctx.arc(xOf(lam), yOf(Math.max(-10.5, spA)), 4, 0, 6.28); ctx.fill();
+
+      ctx.font = "11px sans-serif"; ctx.textAlign = "left";
+      ctx.fillStyle = cStd; ctx.fillText("Standard GRPO (dividing by σ)", pL + 10, H - pB - 22);
+      ctx.fillStyle = cSp; ctx.fillText("Scale-Preserving (mean-centered)", pL + 10, H - pB - 7);
+      ctx.fillStyle = muted; ctx.textAlign = "center"; ctx.fillText("Penalty λ", pL + pw / 2, H - 8);
+    }
+    document.getElementById("sLam").addEventListener("input", draw);
+    document.getElementById("sP").addEventListener("input", draw);
+    window.addEventListener("resize", draw);
+    window.addEventListener("sy-theme-change", draw);
+    window.addEventListener("DOMContentLoaded", draw);
+  </script>
+</body>
+</html>

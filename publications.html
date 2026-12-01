@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Publications · Shihao Yang</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="publications.html" class="active"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="blog.html"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <h1 class="page-title">
+      <span class="lang-en">Publications</span>
+      <span class="lang-zh">论文发表与预印本</span>
+    </h1>
+    <p class="page-subtitle">
+      <span class="lang-en">Full list on <a href="https://scholar.google.com/citations?user=CriZ7_4AAAAJ" target="_blank" rel="noopener">Google Scholar</a> (81+ citations, h-index = 4, i10-index = 4).</span>
+      <span class="lang-zh">完整引用统计见 <a href="https://scholar.google.com/citations?user=CriZ7_4AAAAJ" target="_blank" rel="noopener">Google Scholar 主页</a>（总引用 81+，h-index = 4，i10-index = 4）。</span>
+    </p>
+
+    <!-- Group 1: Search Agents & Information Retrieval -->
+    <div class="year-group">
+      <h2 class="year-heading">
+        <span class="lang-en">Search Agents &amp; Information Retrieval (Graduate Research)</span>
+        <span class="lang-zh">智能体搜索与信息检索（研究生阶段）</span>
+      </h2>
+      <ul class="bib-list">
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag primary">arXiv '26</span></div>
+          <div class="bib-main">
+            <div class="bib-title">EchoSpec: Training Search Agents to Weigh Evidence Above Echoes</div>
+            <div class="bib-authors"><span class="me">Shihao Yang</span>, C. Zeng, X. Li</div>
+            <div class="bib-venue">arXiv preprint arXiv:2611.20034, 2026</div>
+            <div class="bib-links">
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-abs-1')">Abs</button>
+              <a class="bib-btn" href="https://arxiv.org/pdf/2611.20034" target="_blank" rel="noopener">arXiv</a>
+              <a class="bib-btn" href="assets/papers/echospec.pdf" target="_blank" rel="noopener">PDF</a>
+              <a class="bib-btn" href="https://github.com/unihsy/EchoSpec" target="_blank" rel="noopener">Code</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-1')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-abs-1">
+              Investigates blind compliance of RL search agents under paraphrased false echoes (58.6–72.9% answer flipping, ≤0.2% abstention). Localizes the root cause to echo crowding triggering early search termination, proves standard GRPO std-normalization cancels error penalty λ, and proposes verification-trajectory SFT + asynchronous scale-preserving GRPO with evidence-gated rewards.
+            </div>
+            <div class="bib-drawer" id="p-bib-1">
+              <pre>@article{yang2026echospec,
+  title={EchoSpec: Training Search Agents to Weigh Evidence Above Echoes},
+  author={Yang, Shihao and Zeng, C. and Li, X.},
+  journal={arXiv preprint arXiv:2611.20034},
+  year={2026}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag primary">Paper '26</span></div>
+          <div class="bib-main">
+            <div class="bib-title">When Is a Measurement Worth Refreshing? Decision-Aware Probing for Agent Search</div>
+            <div class="bib-authors"><span class="me">Shihao Yang</span></div>
+            <div class="bib-venue">Graduate Research Paper (Academic Writing Course, 3 pages body + Appendix), Tsinghua University, 2026</div>
+            <div class="bib-links">
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-abs-2')">Abs</button>
+              <a class="bib-btn" href="assets/papers/deprobe_agent_search.pdf" target="_blank" rel="noopener">PDF</a>
+              <a class="bib-btn" href="posts/deprobe-voi.html">Note</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-2')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-abs-2">
+              Formulates execution probing in drifting agent catalogs as an online Value-of-Information problem. DeProbe tracks aging Beta-Bernoulli capability beliefs and dispatches parallel probes by their expected selection gain on the current query plus amortized reuse across future queries (~2 ms overhead), improving selection quality by up to 5.4% and reducing probe cost by up to 26% on AgentSearchBench and a live 500-agent catalog.
+            </div>
+            <div class="bib-drawer" id="p-bib-2">
+              <pre>@misc{yang2026deprobe,
+  title={When Is a Measurement Worth Refreshing? Decision-Aware Probing for Agent Search},
+  author={Yang, Shihao},
+  note={Graduate Research Paper, Tsinghua University},
+  year={2026}
+}</pre>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+
+    <!-- Group 2: Undergraduate & Collaborative Research -->
+    <div class="year-group">
+      <h2 class="year-heading">
+        <span class="lang-en">Networking, Mobile Sensing &amp; Data Privacy (Undergraduate Research)</span>
+        <span class="lang-zh">网络、移动感知与数据安全（本科科研合作论文）</span>
+      </h2>
+      <ul class="bib-list">
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag">INFOCOM '26</span></div>
+          <div class="bib-main">
+            <div class="bib-title">Room-scale 2D Passive Acoustic Tracking and Gait Recognition using a Smart Speaker</div>
+            <div class="bib-authors">Z. Li, Y. Zhang, <span class="me">S. Yang</span>, J. Chen</div>
+            <div class="bib-venue">IEEE International Conference on Computer Communications (INFOCOM), pp. 1–10, 2026 <span class="not-italic">· CCF-A</span></div>
+            <div class="bib-links">
+              <a class="bib-btn" href="https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=CriZ7_4AAAAJ&citation_for_view=CriZ7_4AAAAJ:qjMakFHDy7sC" target="_blank" rel="noopener">Scholar</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-3')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-bib-3">
+              <pre>@inproceedings{li2026room,
+  title={Room-scale 2D Passive Acoustic Tracking and Gait Recognition using a Smart Speaker},
+  author={Li, Z. and Zhang, Y. and Yang, Shihao and Chen, J.},
+  booktitle={IEEE INFOCOM 2026 - IEEE Conference on Computer Communications},
+  pages={1--10},
+  year={2026}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag">IEEE ToN</span></div>
+          <div class="bib-main">
+            <div class="bib-title">EQ-TPTD: An Efficient and Quality-Enhanced Trilateral Data Privacy-Preserving Truth Discovery Scheme for Mobile Crowd Sensing Networks</div>
+            <div class="bib-authors">J. Tang, <span class="me">S. Yang</span>, J. He, K. Fan, A. Liu, T. Wang, Y. Liu, M. Dong, H. H. Song</div>
+            <div class="bib-venue">IEEE Transactions on Networking, 2026 <span class="not-italic">· CCF-A · Cited by 2</span></div>
+            <div class="bib-links">
+              <a class="bib-btn" href="https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=CriZ7_4AAAAJ&citation_for_view=CriZ7_4AAAAJ:9yKSN-GCB0IC" target="_blank" rel="noopener">Scholar</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-4')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-bib-4">
+              <pre>@article{tang2026eqtptd,
+  title={EQ-TPTD: An Efficient and Quality-Enhanced Trilateral Data Privacy-Preserving Truth Discovery Scheme for Mobile Crowd Sensing Networks},
+  author={Tang, J. and Yang, Shihao and He, J. and Fan, K. and Liu, A. and Wang, T. and Liu, Y. and Dong, M. and Song, H. H.},
+  journal={IEEE Transactions on Networking},
+  year={2026}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag">IEEE TSC</span></div>
+          <div class="bib-main">
+            <div class="bib-title">QLP-DCS: A quality-aware, low-cost, and privacy-preserving data collection service for mobile crowd sensing</div>
+            <div class="bib-authors">Y. Huang, J. Guo, <span class="me">S. Yang</span>, J. Liu, A. Liu, J. Tang, T. Wang, M. Dong, H. Song</div>
+            <div class="bib-venue">IEEE Transactions on Services Computing, 18(4), 2326–2341, 2025 <span class="not-italic">· CCF-A · Cited by 30</span></div>
+            <div class="bib-links">
+              <a class="bib-btn" href="https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=CriZ7_4AAAAJ&citation_for_view=CriZ7_4AAAAJ:u5HHmVD_uO8C" target="_blank" rel="noopener">Scholar</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-5')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-bib-5">
+              <pre>@article{huang2025qlpdcs,
+  title={QLP-DCS: A quality-aware, low-cost, and privacy-preserving data collection service for mobile crowd sensing},
+  author={Huang, Y. and Guo, J. and Yang, Shihao and Liu, J. and Liu, A. and Tang, J. and Wang, T. and Dong, M. and Song, H.},
+  journal={IEEE Transactions on Services Computing},
+  volume={18},
+  number={4},
+  pages={2326--2341},
+  year={2025}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag">IEEE JSAC</span></div>
+          <div class="bib-main">
+            <div class="bib-title">CPDZ: A credibility-aware and privacy-preserving data collection scheme with zero-trust in next-generation crowdsensing networks</div>
+            <div class="bib-authors">J. Tang, K. Fan, <span class="me">S. Yang</span>, A. Liu, N. N. Xiong, H. H. Song, V. C. M. Leung</div>
+            <div class="bib-venue">IEEE Journal on Selected Areas in Communications, 43(6), 2183–2199, 2025 <span class="not-italic">· CCF-A · Cited by 21</span></div>
+            <div class="bib-links">
+              <a class="bib-btn" href="https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=CriZ7_4AAAAJ&citation_for_view=CriZ7_4AAAAJ:u-x6o8ySG0sC" target="_blank" rel="noopener">Scholar</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-6')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-bib-6">
+              <pre>@article{tang2025cpdz,
+  title={CPDZ: A credibility-aware and privacy-preserving data collection scheme with zero-trust in next-generation crowdsensing networks},
+  author={Tang, J. and Fan, K. and Yang, Shihao and Liu, A. and Xiong, N. N. and Song, H. H. and Leung, V. C. M.},
+  journal={IEEE Journal on Selected Areas in Communications},
+  volume={43},
+  number={6},
+  pages={2183--2199},
+  year={2025}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag">IEEE TMC</span></div>
+          <div class="bib-main">
+            <div class="bib-title">Q-DBPP: A quality-aware dual-bilateral privacy preserving scheme in mobile crowd sensing</div>
+            <div class="bib-authors">J. Tang, Z. Huang, <span class="me">S. Yang</span>, K. Fan, A. Liu, T. Wang, Y. Liu, M. Dong, H. H. Song</div>
+            <div class="bib-venue">IEEE Transactions on Mobile Computing, 2025 <span class="not-italic">· CCF-A · Cited by 10</span></div>
+            <div class="bib-links">
+              <a class="bib-btn" href="https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=CriZ7_4AAAAJ&citation_for_view=CriZ7_4AAAAJ:2osOgNQ5qMEC" target="_blank" rel="noopener">Scholar</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-7')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-bib-7">
+              <pre>@article{tang2025qdbpp,
+  title={Q-DBPP: A quality-aware dual-bilateral privacy preserving scheme in mobile crowd sensing},
+  author={Tang, J. and Huang, Z. and Yang, Shihao and Fan, K. and Liu, A. and Wang, T. and Liu, Y. and Dong, M. and Song, H. H.},
+  journal={IEEE Transactions on Mobile Computing},
+  year={2025}
+}</pre>
+            </div>
+          </div>
+        </li>
+
+        <li class="bib-item">
+          <div class="bib-abbr"><span class="abbr-tag">ACM TOMM</span></div>
+          <div class="bib-main">
+            <div class="bib-title">A quality-aware and obfuscation-based data collection scheme for cyber-physical metaverse systems</div>
+            <div class="bib-authors">J. Tang, K. Fan, W. Yin, <span class="me">S. Yang</span>, Y. Huang, A. Liu, N. Xiong, M. Dong, T. Wang, et al.</div>
+            <div class="bib-venue">ACM Transactions on Multimedia Computing, Communications, and Applications, 21, 2024 <span class="not-italic">· Cited by 18</span></div>
+            <div class="bib-links">
+              <a class="bib-btn" href="https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=CriZ7_4AAAAJ&citation_for_view=CriZ7_4AAAAJ:d1gkVwhDpl0C" target="_blank" rel="noopener">Scholar</a>
+              <button type="button" class="bib-btn" onclick="toggleDrawer('p-bib-8')">Bib</button>
+            </div>
+            <div class="bib-drawer" id="p-bib-8">
+              <pre>@article{tang2024metaverse,
+  title={A quality-aware and obfuscation-based data collection scheme for cyber-physical metaverse systems},
+  author={Tang, J. and Fan, K. and Yin, W. and Yang, Shihao and Huang, Y. and Liu, A. and Xiong, N. and Dong, M. and Wang, T. and others},
+  journal={ACM Transactions on Multimedia Computing, Communications, and Applications},
+  volume={21},
+  year={2024}
+}</pre>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="index.html">← Back to about</a></span>
+  </footer>
+</body>
+</html>
