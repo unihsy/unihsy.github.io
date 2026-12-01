@@ -238,7 +238,8 @@ main {
 }
 
 .profile-affil {
-  font-size: 0.855rem;
+  font-size: 0.84rem;
+  letter-spacing: -0.01em;
   color: var(--text-sec);
   margin-bottom: 20px;
 }
