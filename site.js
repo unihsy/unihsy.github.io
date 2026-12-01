@@ -45,9 +45,9 @@
     if (emailBtn) {
       emailBtn.addEventListener("click", () => {
         navigator.clipboard.writeText("shyang_thu@163.com");
-        const orig = emailBtn.textContent;
+        const origHtml = emailBtn.innerHTML;
         emailBtn.textContent = "shyang_thu@163.com (copied)";
-        setTimeout(() => { emailBtn.textContent = orig; }, 1800);
+        setTimeout(() => { emailBtn.innerHTML = origHtml; }, 1800);
       });
     }
   });
