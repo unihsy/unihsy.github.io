@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniMax-M4 技术报告解读 · Shihao Yang</title>
+  <meta name="description" content="MiniMax-M4 78 页技术报告完整梳理与解读：MSA2 稀疏注意力、异构芯片与 SSD 卸载推理协同、MSynth 任务合成、28 专家 FP4 CISPO、MOPD 在线蒸馏与 Forge 后训练基建。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="../styles.css?v=5" />
+  <script src="../site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="../index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="../publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="../projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="../blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article>
+      <div class="article-header">
+        <a href="../blog.html" class="article-back"><span class="lang-en">← Back to notes</span><span class="lang-zh">← 返回笔记列表</span></a>
+        <h1 class="article-title">MiniMax-M4 技术报告解读：算力约束下的模型智能扩展</h1>
+        <div class="article-byline">December 7, 2026 · Shihao Yang · Paper Reading: <a href="https://github.com/MiniMax-AI/MiniMax-M4/blob/main/docs/MiniMax_M4_Technical_Report.pdf" target="_blank" rel="noopener">MiniMax-M4 Technical Report (78p PDF)</a></div>
+      </div>
+
+      <div class="article-content">
+        <p>这份文档是对 MiniMax 官方发布的 78 页技术报告 <em>MiniMax-M4: Scaling Model Intelligence Under Compute Constraints</em> 的完整梳理与解读。报告围绕一个很现实的工程问题展开：当模型规模继续扩大、强化学习（RL）和长程 Agent 任务消耗越来越多的推理算力，而可用集群又包含大量显存受限的异构加速器和国产芯片时，如何通过模型架构、系统基础设施与训练算法的协同设计，继续提升开源权重模型的能力上限。</p>
+        <h2>一、 问题背景与模型概览</h2>
+        <p>随着大模型向长程 Agent 演进，训练和部署面临两个直接瓶颈。第一，除了预训练和后训练本身的算力消耗外，模型开发过程中的强化学习采样（Rollout）以及线上服务都高度依赖推理效率。第二，在多轮工具调用的长程任务中，每个活跃请求的 KV Cache 会随交互轮次不断累积；模型参数量越大，权重占用的 HBM 显存越多，留给并发请求的显存空间就越少。在 HBM 容量和带宽相对受限的加速器上，这个问题会直接限制线上吞吐和 RL 采样并发。</p>
+        <p>为了兼顾模型容量与异构硬件上的执行效率，MiniMax-M4 采用了高稀疏度的原生多模态混合专家（MoE）架构。其核心规格如下：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>维度</th>
+                <th>具体配置</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>模型形态</td>
+                <td>开源权重，文本、图像、视频从零联合预训练的原生多模态模型</td>
+              </tr>
+              <tr>
+                <td>参数规模</td>
+                <td>总参数量 2.74T，每 Token 激活参数量 66B</td>
+              </tr>
+              <tr>
+                <td>主干层数与维度</td>
+                <td>共 68 层，隐藏层维度 7,168；前 4 层为稠密层，后 64 层为 MoE 层</td>
+              </tr>
+              <tr>
+                <td>MoE 配置</td>
+                <td>每层 384 个路由专家（Top-4 激活）加 1 个共享专家，专家 FFN 中间维度 5,120</td>
+              </tr>
+              <tr>
+                <td>注意力与上下文</td>
+                <td>全层采用 MiniMax Sparse Attention 2（MSA2），原生支持 1M（100 万）Token 上下文</td>
+              </tr>
+              <tr>
+                <td>视觉编码器</td>
+                <td>MiniMax ViT（约 631M 参数，32 层），支持动态分辨率、3D RoPE 与时空 Token 压缩</td>
+              </tr>
+              <tr>
+                <td>算力投入比例</td>
+                <td>Mid-Training 与后训练 RL 消耗的算力分别相当于预训练算力预算的 20% 和 21%</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>整个训练流程分为三个大阶段：首先在 24K 序列长度上从头开启稀疏注意力完成多模态预训练；接着通过三阶段 Mid-Training 将上下文逐步扩展到 192K 和 1M，并混入大规模 Agent 轨迹完成冷启动 SFT；最后在后训练阶段采用“先分散后聚合”（Scale-Out-Then-Scale-In）的策略，并行训练 28 个垂直领域 RL 专家，再通过多教师在线策略蒸馏（MOPD）合并为单一模型。报告指出，整个训练过程没有出现 Loss 尖峰，且在 RL 阶段结束时各项指标仍未出现明显的饱和迹象。</p>
+        <h2>二、 模型架构与优化器设计</h2>
+        <h3>2.1 MiniMax Sparse Attention 2 (MSA2)</h3>
+        <p>报告在第三节开头点明了一个常被忽视的事实：减少注意力参与计算的 Token 数量，并不一定能让算子变快。稀疏化虽然减少了理论浮点运算量，但如果 KV 复用率低，算术强度就会下降，加上矩阵计算单元（MMA）分块填充不满以及 Softmax 中指数运算的开销，实际加速比往往大打折扣。</p>
+        <p>MSA2 保留了前代 MSA 的双分支结构——由轻量的索引分支（Index Branch）在块粒度上对历史上下文打分筛选，再由主分支（Main Branch）在选中的块上计算精确的 Softmax 注意力——并针对硬件特性做了四处改动。</p>
+        <p>第一是<strong>共享 KV 的多查询注意力（Shared-KV MQA）与无旋转 Value</strong>。MSA2 的主分支让 $H_q = 128$ 个 Query 头共享唯一一个 KV 头（$H_{kv} = 1$），且 Key 和 Value 共用同一个 256 维的底层缓存向量 $\mathbf{c}_j \in \mathbb{R}^{256}$。相比前代 MSA，这种设计把单 Token 的 KV 缓存体积缩小到原来的四分之一；同时，同一个 KV 块读入芯片后可以被 128 个 Query 头同时复用，使矩阵乘的算术强度提升了超过一个数量级。在反向传播采用 Q-outer 遍历时，由于 Key 和 Value 共享底层张量，芯片内可以先合并两者的梯度再发起一次全局原子累加，从而将 FP32 原子写流量降低到分离 KV 方案的 $\frac{d_k}{d_k + d_v}$。</p>
+        <p>在共享向量的位置编码处理上，MSA2 只对 256 维中的前 64 维施加 RoPE 旋转，把 $\mathbf{c}_j$ 拆成 64 维旋转子空间 $\mathbf{c}_j^R$ 和 192 维非旋转子空间 $\mathbf{c}_j^N$：</p>
+        <p>$$\mathbf{c}_j = [\mathbf{c}_j^R; \mathbf{c}_j^N], \quad \mathbf{k}_j = [\mathbf{R}_j \mathbf{c}_j^R; \mathbf{c}_j^N] \in \mathbb{R}^{256}, \quad \mathbf{v}_j = \mathbf{c}_j^N \in \mathbb{R}^{192}$$</p>
+        <p>如果让 Value 直接复用完整的旋转后向量 $\mathbf{k}_j$，注意力输出就会带上绝对位置信息。报告对比了 DeepSeek-V4 采用的 VO-RoPE 方案（即在输出端对旋转子空间做一次逆旋转来抵消位置项），指出这种抵消只在精确算术下成立：当两次旋转之间的中间表示以 BF16 或 FP8 存储时，旋转对内部的离群通道会产生不可逆的舍入误差，尤其在 $j = i$ 的自注意力位置上，会导致序列尾部 Token 的 Value 梯度出现严重的相对误差。MSA2 直接将 $\mathbf{v}_j$ 取为 192 维非旋转分量，既保留了 256 维 Key，又在不增加缓存体积的前提下省去了逆旋转，规避了低精度数值误差。</p>
+        <p>第二是<strong>细粒度块稀疏选择与物理页对齐</strong>。前代 MSA 为了维持计算密度，不得不采用 $B_k = 128$ 的大块（选 $k = 16$ 块）。MSA2 因为已经在 128 个 Query 头的维度上获得了充足的计算密度，逻辑选块大小不再受限于硬件 MMA 分块，于是改为 $B_k = 16$、每次选 $k = 128$ 块。总注意力预算依然是 2,048 个 Token，但选择粒度细化了 8 倍，更能捕捉分散在上下文各处的相关信息。与此同时，保留 16 Token 的块结构又避免了逐 Token（$B_k = 1$）带来的索引开销和访存碎片：在 8-bit KV 缓存下，一个块的大小恰好是 $16 \times 256 \times 1\text{ Byte} = 4\text{ KiB}$，刚好对应一个标准的 4 KiB SSD 数据页，后续做 SSD 卸载时不会产生读放大；而在 1M 上下文长度下，候选块总数为 65,536，块 ID 刚好可以用 16 位整数表示，能够与保序编码后的 FP16 分数打包进同一个 32 位键值中，直接用硬件原生的 32 位比较指令完成快速 TopK 规约。</p>
+        <p>第三是<strong>压缩多头索引器</strong>。由于 128 个主分支 Query 头共享同一组选块结果，索引分支设置了 $H_I = 16$ 个索引查询头和 1 个索引键头（维度 $d_I = 128$，其中 64 维使用 RoPE）以覆盖多样化的检索模式。为了削减全序列索引随长度平方增长的计算和存储开销，MSA2 引入了 4 倍键序列压缩：在同一文档内部，用每层可学习的查询向量 $\hat{\mathbf{q}} \in \mathbb{R}^{128}$ 对每 4 个连续索引键计算注意力权重并池化为 1 个代表键 $\bar{\mathbf{k}}_{\mathcal{W}}^I$。这样每个 16 Token 的块只存 4 个压缩索引键，索引计算量和索引缓存都降为四分之一，而主分支依然在未压缩的 KV 上做精确注意力。打分时，候选块的得分为所有索引头和块内压缩窗口上的最大缩放点积（序列首块与当前位置局部块始终强制保留）。因此推理阶段打分只包含矩阵乘和取最大值操作，完全不需要计算指数函数。训练阶段，索引分支与主干截断梯度，单独通过 KL 散度损失去拟合对应分组（每组 $H_q / H_I = 8$ 个主查询头）在选中 Token 上的平均注意力分布。</p>
+        <p>第四是<strong>两层索引前瞻（Indexer Lookahead）</strong>。为了把索引打分和外部存储的 KV 块搬运移出解码的关键路径，从第 2 层开始（$n \ge 2$），第 $n$ 层的索引分支不再等待第 $n$ 层的输入，而是直接读取第 $n - 2$ 层在 Attention 之后、MoE 之前的残差流 $\mathbf{x}&#x27;_{n-2}$（经过第 $n$ 层的 RMSNorm 归一化）来提前选块。这样中间就隔出了两个 MoE 块和一个 Attention 块的执行时间，足以把索引计算、专家并行通信以及从主机内存或 SSD 异步预取 KV 块的过程掩盖起来。</p>
+        <p>在纯注意力算子吞吐测试中（扣除索引与 TopK，对比各自原生头配置下的有效注意力 FLOPs），MSA2 相比初代 MSA 在 BF16 前向、BF16 反向、FP8 Prefill 和 FP8 Decode 上分别取得了 $3.98\times$、$1.54\times$、$4.48\times$ 和 $8.00\times$ 的吞吐提升，同时也高于同场测试的 QSA、GLM DSA 和 DeepSeek-V4-Pro CSA。</p>
+        <h3>2.2 原生多模态架构与模态分离的 MoE 路由</h3>
+        <p>M4 从预训练起点就将文本、图像和视频统一在同一个序列中训练。视觉编码器 MiniMax ViT 沿用了 ViT-H 的主体宽度与层数（32 层，约 631M 参数），去掉了绝对位置编码和 CLS Token。输入图像和抽帧后的视频在保持大致宽高比的前提下，长宽对齐到 28 像素的整数倍。单张图片构成一个独立的视觉段（Visual Segment），视频则按最多 8 个原始采样帧切分成多个视觉段，段内采用双向注意力实现跨帧交互，段与段之间严格隔离。</p>
+        <p>在位置表示与压缩方面，ViT 内部采用 3D RoPE：每个 80 维的注意力头中，时间 $t$、高度 $h$、宽度 $w$ 三个坐标轴各分配 26 个旋转维度，剩余 2 维保持不变。由于旋转角直接由网格坐标计算，模型无需插值即可处理可变分辨率和不同长宽比。Token 压缩分两步完成：输入端把相邻两帧（静态图像则复制一份配对）在 $2 \times 14 \times 14$ 的时空体积内展平做无偏置线性投影，形成“压缩帧”；输出端再按 $2 \times 2$ 的空间窗口将四个相邻特征经过两级 GELU MLP 融合为一个视觉 Token。相比每帧每 $14 \times 14$ Patch 生成一个 Token 的基线，图像 Token 数量减少了 4 倍，视频帧对减少了 8 倍。进入语言模型主干后，视觉 Token 与文本 Token 统一使用标准的一维 RoPE（长上下文扩展采用去掉了温度缩放项的 YaRN，因为 MSA2 选出的 Token 总数固定为 2,048，不随序列变长而增加）。</p>
+        <p>在 MoE 路由上，M4 对文本和视觉做了分离处理：</p>
+        <ul>
+          <li><strong>文本路由</strong>：采用无辅助损失的专家偏置负载均衡（根据 $\mathbf{s}_{i,e} + b_e$ 选 Top-4 专家，再用无偏置分数重归一化得到门控权重），并设计了一个有界带符号不平衡计数器来调节偏置更新步长——如果某个专家连续多步朝同一方向偏载，计数器累加并放大调整步长直至预设上限；一旦偏载方向反转，则施加修正并重置计数器。</li>
+          <li><strong>视觉路由（块级 Expert-Choice）</strong>：同一张图或同一段视频内的视觉 Token 相似度较高，如果沿用 Token 选专家的方式，在长上下文训练中极易集中路由到少数几个专家造成热点。M4 将每一段连续的视觉 Token 定义为一个视觉块 $\mathcal{B}$，在块内改由每个专家独立挑选无偏置亲和度最高的 $c_{\mathcal{B}} = \min(\lceil k|\mathcal{B}|/E \rceil, |\mathcal{B}|)$ 个 Token，随后再在每个被选中的 Token 上对专家权重做归一化。这种做法既从上界锁死了单个专家的视觉负载，又不会跨越视觉块产生因果泄露。同时，视觉 Token 的路由分布不计入驱动偏置 $b_e$ 更新和辅助损失的负载统计，避免干扰文本路由状态。</li>
+        </ul>
+        <h3>2.3 Muon 优化器改进、量化感知训练（QAT）与草稿模型</h3>
+        <p>M4 全程采用 Muon 与 AdamW 混合优化：除 Embedding、LM Head 和 ViT 参数外，主干中所有二维矩阵参数均使用 Muon 更新（ViT 沿用预训练时的 AdamW，实验发现切换为 Muon 会导致下游指标下降）。为了方便超参对齐，每个 $m \times n$ 矩阵的正交化更新量按 $0.2\sqrt{\max(m, n)}$ 缩放，使更新量的均方根（RMS）对齐 AdamW 参数约 0.2 的水平，并配合逐头 QK-Norm 稳定注意力分数。此外，融合在一起的投影矩阵会按语义边界拆开（例如按头拆开 QKV 和索引 Query，把 MLP 的 <code>fc1</code> 拆成 Gate 和 Up，把 MTP 的融合投影拆成 Embedding 投影和 Hidden 投影），各自按自身维度正交化并缩放后再拼回。</p>
+        <p>这里有一个很具体的数值发现：即便在 TF32 精度下运行 10 步 Polar Express 迭代，模型最前面几层和最后面几层仍有部分参数的更新 RMS 明显低于 0.2。原因是这些层的动量矩阵存在非常小的归一化奇异值，常规迭代没能把它们拉近到 1。M4 为此专门拟合了一组新的 10 步 Newton-Schulz 多项式系数（列于报告附录 Table 3），能够把小至 $10^{-5}$ 的归一化奇异值映射到接近 1 的位置，同时在 1 附近保持与 Polar Express 及 DeepSeek-V4 混合系数相当的精度，从而让所有 Muon 参数的实际更新 RMS 都稳定在 0.2 附近。</p>
+        <p>在低精度训练方面，M4 从 1M 上下文的 Mid-Training 阶段开始开启量化感知训练（QAT），并一直延续到 SFT 和 RL，确保训练前向、RL 采样与最终推理部署使用完全一致的量化方案：</p>
+        <ul>
+          <li>路由专家的线性层和 MSA2 索引器的 Q/K 使用一维块缩放（1D Block-Scaled）FP4 量化，不做随机 Hadamard 变换，且将逐 Token 缩放与 FP4 打包融合以减少中间访存；</li>
+          <li>注意力投影层和共享专家线性层使用 FP8；</li>
+          <li>稀疏注意力核心计算使用无块缩放的 FP8 E4M3；</li>
+          <li>线性层反向传播使用反量化后的前向操作数执行 BF16 GEMM，注意力 Value 梯度则通过重算分数、log-sum-exp 并重放前向缩放统计量来复现前向的 FP8 舍入行为，保证前反向精度语义一致。</li>
+        </ul>
+        <p>在投机解码草稿模型上，M4 在预训练前期挂载了一个单层多 Token 预测（MTP）模块辅助主干收敛；到了 1M 长上下文训练阶段，将其替换为一个 5 层稠密的 DSpark 草稿模型，并一路联合训练至所有后训练阶段结束。与 DeepSeek-V4.1-Flash 类似，DSpark 损失的梯度不会回传给主模型，以免干扰主干表征。</p>
+        <h2>三、 训练与推理基础设施</h2>
+        <h3>3.1 大规模训练调度、均衡与自动排障</h3>
+        <p>大规模多模态长上下文训练对木桶效应非常敏感，任何一个模块的计算不均衡都会在同步点被放大。M4 的训练系统围绕解耦、通信重叠和快速排障做了四方面设计：</p>
+        <ol>
+          <li><strong>调度与实时冗余专家（异步 UltraEP）</strong>：系统将全卡复制的 ViT 与主干解耦——每步开始前先跑完全局批次的 ViT 前向，主干跑完 Interleaved Combined-1F1B 流水线后再重算激活并执行 ViT 反向，使 ViT 计算与主干的参数 All-Gather 和梯度规约重叠。显存控制采用选择性重计算而非主机内存卸载，避免主机与设备间传输同 RDMA 专家通信争抢带宽。针对动态复制热点专家的 UltraEP，原始设计要求在 Dispatch 前等待副本权重、并在下一层开始前用计算核完成副本梯度规约，这会打断 1F1B 的通信重叠。M4 将副本权重发送提前到配对的 Attention 前向期间异步进行（仅在专家 GEMM 前通过轻量级点对点同步确认），并在反向阶段改用 GPU 的 DMA Copy Engine 分块流水化归并副本梯度，把计算单元留给并发执行的 Attention 反向，同时去掉了清空缓冲区前的跨卡等待。</li>
+          <li><strong>ViT 三级级联负载均衡</strong>：即便解耦了 ViT，分辨率和视频长度差异仍会造成各卡耗时悬殊。系统按从粗到细串联了三级可独立开关的均衡策略：第一级在数据并行（DP）加载样本前，仅交换元数据，按预估成本 $p + \alpha p^2$（$p$ 为 Patch 数）重新分配整条样本；第二级针对单样本内多图不均，用最小堆最长处理时间优先（LPT）算法将单张大图从过载卡迁移到轻载卡；第三级针对单张超大图或长视频，避免常驻 Context Parallel（CP）的固定开销，每步动态评估尾部严重程度，仅在组内最大与平均负载比超过 1.5 时按需激活虚拟 ViT-CP 切分 Transformer 块。</li>
+          <li><strong>MagiSparse 上下文并行与 KL 反向预取</strong>：基于 MagiAttention 构建了无填充均衡切分的 MagiSparse 框架。前向时利用主分支投影掩盖索引 Key 交换、利用索引打分选块掩盖主分支 KV 交换；反向开启核心注意力重计算后，由于索引器的 KL 损失反向只依赖前向张量和保存的统计量，系统引入了 <strong>KL 反向预取（KL Backward Prefetch）</strong>，把这步重计算与 KL 反向提前到 MoE Dispatch-Backward 的等待依赖之前，从而把跨节点 KV 交换与 MLP 前向重叠、把注意力重算及 KL 反向与 MoE 反向通信重叠。</li>
+          <li><strong>基于 MGraph 与 Agent 的故障根因分析</strong>：报告将单次故障浪费的集群时间拆解为 $T_{\text{lost}} = T_{\text{detect}} + T_{\text{diagnose}} + T_{\text{restart}} + T_{\text{reload}}$。在检测与诊断侧，系统采集硬件层（坏卡、慢节点、链路异常）、中间件层（集合通信检查器、PyTorch Flight Recorder 等）和应用层（全局对齐时钟下的细粒度算子耗时）三层遥测。由于同步训练中一张慢卡会拖慢所有依赖它的正常卡，团队开发了全卡执行依赖图分析工具 <strong>MGraph</strong>，通过关键路径分析和反事实重放（What-if Replay，即把疑似异常算子的耗时重置为健康基线，估算可恢复的步耗时）把真正的根因节点从等待受害节点中分离出来，并交由封装了排障流程技能的 LLM Agent 跨层核对日志完成自动化定位。在重启与加载侧，通过预编译扩展镜像、共享 Triton 缓存以及写入 <code>/dev/shm</code> 内存缓冲区的后台异步 Checkpoint，大幅缩短恢复耗时与回滚步数。</li>
+        </ol>
+        <h3>3.2 推理系统：异构国产芯片部署、MFlashKV 与功耗感知优化</h3>
+        <p>推理框架的目标是在不同特性的硬件上都能跑出高吞吐和低延迟。报告在首页给出了一个极具代表性的对比：华为 <strong>Ascend 950DT</strong> 单芯片相比英伟达 <strong>GB300</strong>，HBM 容量和带宽均为后者的 $0.50\times$（144 GB vs 288 GB，4 TB/s vs 8 TB/s），FP8 峰值算力为 $0.20\times$（1 PF vs 5 PF），FP4 峰值算力仅为 $0.13\times$（2 PF vs 15 PF）。但在这一硬件差距下，2.74T 的 M4 在 Ascend 950DT 上做到了单用户 100 TPS 生成速度下的<strong>单芯片 1,589 TPS 解码吞吐</strong>，追平了运行在 GB300 上的若干更小规模或同级开源模型（如 1.6T 的 DS-V4-Pro、0.75T 的 GLM-5.3 和 2.8T 的 Kimi K3.1），并超过了所有 GB200 基线。</p>
+        <p>支撑这一表现的推理技术主要由五部分组成：</p>
+        <ol>
+          <li><strong>国产超节点（Zhenwu M890 / Ascend 950DT）算子与部署优化</strong>：
+            <ul>
+              <li><strong>投机在线 Softmax（Speculative Online Softmax）</strong>：经验上，索引器打分高的 Token 与主注意力打分高的 Token 高度重合，且 TopK 是按索引分数降序输出块 ID 的，因此主注意力遍历的第一个块几乎总包含真正的全局最大值 $m$，后续块极少更新运行最大值。由于在线 Softmax 只要分子分母共用同一个参考值就保持结果不变，算子直接投机地假定首块最大值不再改变，累加未归一化权重 $\exp(S - m)$，省去了逐块求最大值和昂贵的输出重缩放；仅在后续遇到更大值违背假设时回退到完整在线更新。这一改动在保持数值精度的前提下让 MSA2 算子快了约 10%。</li>
+              <li><strong>前瞻索引器独立布卡</strong>：在卡间互联极快的国产超节点上，通信耗时已经很短，原本用来重叠通信的两层前瞻索引如果还留在主模型设备上，反而会串行占掉主路径时间。系统因此按一定配比拨出一组独立设备专门并行跑索引器，使端到端延迟下降约 10%，而总吞吐损失不到 2%。</li>
+              <li><strong>TP GEMM 计算与通信融合</strong>：小批量解码时 QK 和 O 投影受限于权重访存。系统在 QK GEMM 前将输入布局变换和量化与跨卡通信重叠，并在 GEMM 核内等待单头 256 维跨卡分片写齐后，直接融合执行逐头 RMSNorm、RoPE、FP8 量化和 KV Cache 写入；同样地，将 O GEMM 与随后的 Reduce-Scatter 融合，省去中间结果落盘 HBM 再读回的往返，端到端延迟再降约 8%。</li>
+            </ul></li>
+          <li><strong>MFlashKV（基于 SSD 的长上下文 KV 卸载）</strong>：多轮会话必须保留全量历史 KV 以备后续稀疏检索切换目标。MFlashKV 把全量历史 KV 放在本地或远端 SSD 上，HBM 只保留活跃会话的压缩索引、常驻的首块/局部块以及热块缓存。借助两层前瞻给出的真实选块结果，规划器提前完成请求内去重、命中检查和 HBM 槽位预留；读取粒度统一为前面提到的 4 KiB 对齐页。底层采用 <strong>GPU 直驱异步 I/O</strong>：由一个轻量提交核批量下发本地或远端 SSD 读请求后立即返回，中间不留常驻轮询核占用计算资源，等目标层注意力开始前再由一个独立的完成核校验数据就绪，全过程无需双端 CPU 逐次介入，将 SSD 读取延迟隐藏在两层前瞻窗口之内。</li>
+          <li><strong>非超节点上的 Attention–FFN 解耦（AFD）</strong>：在普通集群节点上，单专家 FFN（$h=7168, f=5120$，FP4 权重）需要汇集较多 Token 才能走出权重访存受限区，而 Attention 受延迟约束不能把单卡批次开得太大。AFD 将两者拆成不同的 GPU 池，通过微批次流水线把多个 Attention Rank 的输出汇聚给固定宽度的 <strong>EP16</strong> FFN 组。报告通过解析模型证明：在相关配置下，INT8 Combine 通信会在 FFN 到达算力屋顶之前先成为瓶颈；把专家并行扩宽到 EP32 并不能提高单专家的有效 Token 上限，只会把阶段耗时减半，进而迫使 Attention 侧缩小微批次以匹配流水节拍，反而让 Attention 掉出高效饱和区。因此选择 EP16，同时利用 M4 在每个 Attention Rank 本地都有共享专家、且其结果要等路由专家路径回来后才在下一层消费的特点，将多个微批次的共享专家输入合并成一次 GEMM 执行，进一步摊薄权重读取开销。</li>
+          <li><strong>功耗感知的算子与流水线优化（Power-Aware Programming）</strong>：当访存等待和流水线气泡被消除后，持续的 Prefill 负载会在触及算力上限之前先撞上芯片的<strong>功耗上限</strong>。团队观察到：高功耗的 QKV 和输出投影从第一层起就被压低了频率，而中等强度的 MSA2 和 MoE Grouped GEMM 虽然在首层接近标称睿频，却会在后续层逐层变慢。这是因为硬件功耗管理同时包含快速瞬时保护和跨时间窗累积调节，共享的频率状态使高功耗投影层对后续算子产生了负面的“功耗外部性”——对照实验表明，把投影层替换成等时长但功耗低于阈值的计算访存占位符后，完全未改动的下游算子因为继承了更高的运行频率而加速了约 10%，收益甚至超过了直接跳过投影层。基于这一现象，团队不再孤立地追求单个算子的极限速度，也不采用人为限制计算单元（会导致该算子自身变慢 60%–150%）的做法，而是通过调整分块顺序和数据复用来降低投影层在固定算术量下的单次操作能耗 $E_{\text{op}}$，把省下来的功率空间让渡给下游的 MSA2 和 MoE 算子，使多层 Prefill 整体延迟降低了近 6%（其中一半以上的收益来自下游算子提速）。在通信处于关键路径的重叠场景下，也会主动压低并发计算流的资源占用以保住主路径频率，并用 ABBA 交替测试消除热历史干扰。</li>
+          <li><strong>面向小批量极低延迟解码的 Fast MegaEngine</strong>：在单并发或极小批量场景下，系统采用 8 路张量并行，拿出一张 GPU（Rank 0）专门存放全部 68 层的索引投影和压缩索引缓存，提前一层专门服务索引分支；其余 GPU 每层只运行两个持久化巨型内核（Attention 侧一个、MoE 侧一个，68 层共 136 个内核通过早启动依赖链式衔接）。核内线程组固定划分为负责矩阵乘的消费者和通过异步批量拷贝引擎流式拉取权重与 KV 的生产者；跨卡张量并行通信完全折叠进核内，直接把带 Epoch 标签的 16 字节记录写进映射到所有 GPU 地址空间的对端缓冲池，接收方仅轮询所需标签并做单次原子加载。整步推理不使用 Grid Barrier，不调集合通信库，也不与 Host 同步，作为两张捕获好的执行图连续重放。</li>
+        </ol>
+        <h2>四、 预训练与三阶段 Mid-Training</h2>
+        <p>预训练语料涵盖网页、书籍、学术文献、PDF、代码、视频以及专门构建的视觉任务数据（涵盖图文描述、视觉定位、OCR、GUI 交互与视觉代码等），所有文本流水线均加入了图像去重、图文相关性评估和模型打分过滤。预训练在 24K 上下文下进行，采用 Warmup–Stable–Decay（WSD）学习率调度（峰值学习率 $2 \times 10^{-5}$，权重衰减 0.1，对 QK-Norm 参数同样施加权重衰减）。ViT 先在内部图文数据上按 CoCa 框架结合对比与自回归目标渐进提分辨率预训练，再放入 VLM 中把绝对位置编码替换为 3D RoPE 训练，最后仅将 ViT 权重迁移进 M4（投影层随机初始化），以主干十分之一的学习率联合训练。</p>
+        <p>Mid-Training 的核心作用是在扩长上下文的同时，把分布平滑过渡到长程 Agent 交互。为此，团队围绕长上下文原子与复合推理、广泛的环境覆盖（按任务、文件系统、操作系统参数化构建了 Coding、Cowork、Computer-Use、Design、自我改进 RSI、Cyber 六大垂类的可执行环境）、与领域专家共建的百轮级复杂规划任务，以及跨框架泛化构造了大规模轨迹数据。为了防止模型绑定单一接口，训练中混入了数十种外部 Agent 框架（包括 Claude Code、Codex、OpenCode、Pi、WorkBuddy 等）并对自研的 MiniMax Code 做了针对性优化，同时显式训练 <code>low</code>、<code>medium</code>、<code>high</code>、<code>xhigh</code>、<code>max</code> 五档推理力度。对于有瑕疵的轨迹，流水线并非简单丢弃，而是在去重和评测集去污之后，对低质量片段做局部改写，或在损失计算中屏蔽有缺陷的单轮输出。</p>
+        <p>在具体训练配方上，Mid-Training 分为连续的三个阶段，每个阶段都直接相对于预训练原始的 24K 长度设置 YaRN 缩放倍数（不跨阶段累乘），并在阶段开始时重新初始化优化器状态：</p>
+        <ul>
+          <li><strong>第一阶段（扩窗至 192K）</strong>：学习率预热后线性衰减，大规模引入轨迹数据，但仍保留高比例的长自然文档，既提供长距离依赖信号，又防止通用知识遗忘；</li>
+          <li><strong>第二阶段（扩窗至 1M）</strong>：学习率保持第一阶段末值不变，数据配比维持不变但重调长度分桶采样比例以覆盖百万级上下文，并从这一阶段起引入 FP4/FP8 QAT 和 5 层 DSpark 草稿模型。到该阶段结束时，模型已掌握百万上下文处理与 Agent 交互格式；</li>
+          <li><strong>第三阶段（SFT）</strong>：保持第二阶段的 YaRN 配置，在以轨迹数据为主的 ChatML 格式数据上用短预热加余弦衰减完成有监督微调，作为后续大规模 RL 的统一冷启动起点。</li>
+        </ul>
+        <h2>五、 后训练与强化学习扩展体系</h2>
+        <p>M4 的后训练围绕“让算力投入稳定转化为 Agent 能力增长”这一目标，将自动化数据合成（MSynth）、两阶段训练范式（领域专家并行 RL + 多教师在线蒸馏 MOPD）和专用强化学习基础设施（Forge + AFlow）耦合在一起。</p>
+        <h3>5.1 MSynth 与 Mill：标准化、防作弊的自动化任务合成</h3>
+        <p>持续扩大 RL 规模的前提是有源源不断且奖励可靠的训练环境。MSynth 将所有领域的任务统一封装为标准的 Harbor 格式三元组 <code>(Query, World, Verifier)</code>：Query 是不含解法暗示的自然语言用户目标；World 是容器镜像、工作区快照、虚拟桌面或多服务网络等可复现隔离环境；Verifier 是严格对采样策略隐藏的可执行断言、测试集或细粒度评分量表。这套流程覆盖了代码工程、办公协作（Cowork）、跨操作系统与网页的电脑操作（Computer Use）以及包含逆向、密码分析和内网猎杀的网络安全环境。</p>
+        <p>MSynth 的任务来源分为两部分。一部分是<strong>标准流水线</strong>：以代码领域为例，从多语言 GitHub 仓库与合并 PR 湖中筛选任务，使用随机化工作区路径构建镜像（防止模型记住固定目录结构），将 PR 拆为参考代码补丁和候选测试补丁，由环境 Agent 配好依赖并多次运行剔除不稳定测试，分离出确定性的 <code>fail-to-pass</code>、<code>missing-to-pass</code> 和 <code>pass-to-pass</code> 信号，再由规范 Agent 对齐测试覆盖度写出无泄露的题目描述，最后清除上线前 Git 历史并采用双容器隔离判分防止篡改测试。另一部分是<strong>三条定向补齐流水线</strong>：</p>
+        <ol>
+          <li><strong>弱项类别合成</strong>：按任务分类和语言生态剖析当前模型短板，定向从代码湖挖掘多文件重构、性能优化、代码迁移等低频高难任务；</li>
+          <li><strong>线上失败模式挖掘</strong>：针对没有容器快照的外部脱敏轨迹，先把高频错误抽象成文本模式种子，再去预建仓库湖中匹配能真实触发该错误的仓库构造任务（若当前策略多次采样都不复现该错误则直接丢弃，不人为拔高难度）；</li>
+          <li><strong>内部工作区快照回放</strong>：利用合规授权的内部开发反馈，直接把出错时的真实工作区快照还原为初始容器镜像并清理敏感信息，保留仅靠日志无法重建的复杂本地依赖树和构建状态。定向任务会与标准池混合训练，防止分布偏移损伤通用编码能力。</li>
+        </ol>
+        <p>所有生成的候选任务在入库前都必须经过统一的自动精炼闭环 <strong>Mill</strong>。Mill 锁定题面和基础镜像不变，专门用来收窄“题面要求与判分器之间的偏差”，同时压低假阴性（合法解法被误判失败）和假阳性（走捷径或作弊拿分）。它由三个上下文严格隔离的 Agent 和两道规则门禁组成：</p>
+        <ul>
+          <li>第一步，<strong>Author</strong> 先在只看题面和基础仓库、看不到参考解和原测试的盲态下拆解显式与隐式需求，独立写出一份备选解（Alternative）；随后再打开原测试和参考补丁，修补测试检查项、恢复基线回归测试，并针对单一需求构造故意出错的陷阱提交（Traps）；</li>
+          <li>第二步，无 Agent 介入的<strong>机械门禁（Mechanical Gate）</strong>检验四项硬指标：参考解连续两次可复现通过、空操作得 0 分、所有陷阱提交全部得 0 分（压降假阳性）、所有合法备选解全部得满分（压降假阴性），任一不符即退回 Author 修复；</li>
+          <li>第三步，多个看不到判分器的 <strong>Solver</strong> 独立采样真实轨迹，交由无权查看陷阱、备选解和 Author 报告的独立 <strong>Reviewer</strong> 重放审计，对照缺陷与捷径分类表（涵盖无法求解、信息泄露、判分器脆弱、检查过严或过宽、偷看 Git 历史、利用残留产物或篡改测试等）逐次判定为正常、假阴性或假阳性；</li>
+          <li>第四步，规则控制器在有限轮次内将任务路由为 <code>clean</code>（直接入库）、<code>usable</code>（存为保底并继续尝试修成 clean）、<code>disputed</code>（带审计报告送入全新 Author 沙箱重修）或 <code>unsolvable</code>（直接淘汰）。</li>
+        </ul>
+        <h3>5.2 28 个领域专家的并行强化学习（Scale-Out）</h3>
+        <p>为了避免轨迹长度、交互协议和奖励形式差异巨大的任务在同一策略中互相干扰，同时充分利用分散在不同集群的异构算力，团队没有直接在全量混合数据上跑单一 RL 模型，而是从同一个 SFT 检查点出发，在 7 个以上的大方向上并行训练了 <strong>28 个领域专家</strong>（其中代码 9 个、终端与通用 Agent 6 个、电脑操作 4 个、设计与数字产物 2 个、科学推理 2 个、网络安全 1 个、金融 2 个、法律咨询与电路工程 2 个）。</p>
+        <p>底层强化学习算法采用团队此前提出的 <strong>CISPO（Clipped Importance Sampling Policy Optimization）</strong>：</p>
+        <p>$$\mathcal{J}_{\text{CISPO}}(\theta) = \mathbb{E}_{x, \{y_i\}_{i=1}^G \sim \pi_{\text{roll}}(\cdot|x)} \left[ \frac{1}{\sum_{i=1}^G |y_i|} \sum_{i=1}^G \sum_{t=1}^{|y_i|} \text{sg}\left[\min(r_{i,t}(\theta), c)\right] A_{i,t} \log \pi_\theta(y_{i,t} \mid x, y_{i,&lt;t}) \right]$$</p>
+        <p>其中 $r_{i,t}(\theta) = \frac{\pi_\theta(y_{i,t} \mid x, y_{i,&lt;t})}{\pi_{\text{roll}}(y_{i,t} \mid x, y_{i,&lt;t})}$，$\text{sg}[\cdot]$ 表示停止梯度。按组内总 Token 数归一化使不同长度轨迹上的每个 Token 权重相等，截断后的重要性权重只缩放梯度而不参与求导，避免策略偏移较大的单个 Token 主导更新。为了与线上部署精度对齐并加速训练，RL 全程在 <strong>FP4 精度</strong>下运行。</p>
+        <p>在 3T 级模型上跑长程 FP4 RL，报告分享了三个很关键的算法细节：</p>
+        <ol>
+          <li><strong>利用 AdamW 的 $\varepsilon$ 阻尼未采样词表的残差漂移</strong>：在 Muon + AdamW 混合优化下，LM Head、Embedding 和归一化层仍由 AdamW 更新。考察 LM Head 中对应词表某 Token $k$ 的行向量 $w_k$，策略梯度损失在位置 $t$ 对它的梯度为 $g_{t,k} = -A_t (\mathbf{1}[y_t = k] - \pi_\theta(k \mid x, y_{&lt;t})) h_t$。只有被实际采样到的那个 Token（$k = y_t$）带有直接学习信号；对于词表中其余绝大多数未被采样的 Token（$k \neq y_t$），梯度退化为 $A_t \pi_\theta(k \mid x, y_{&lt;t}) h_t$。单个低概率词的这项 Softmax 残差非常微小，但如果 AdamW 分母中的稳定常数 $\varepsilon$ 设得过小（使得 $\sqrt{\hat{v}_k} \gg \varepsilon$），自适应归一化就会把这些微弱残差放大成不可忽略的步长，在整个词表上累积出明显的参数漂移。报告的做法是将 $\varepsilon$ 设在“残差梯度量级之上、有效信号梯度量级之下”的区间：当二阶矩远小于 $\varepsilon$ 时分母由 $\varepsilon$ 主导，从而选择性地压制未采样词、Embedding 和归一化层的低幅噪声漂移，同时保留正常信号更新。此外，针对 FP4 训练中 FP32 主权重的微小更新容易在量化同步时丢失导致前期收敛慢的问题，各领域按实测效果独立启用高精度 SFT 主权重初始化或量化同步时的随机舍入（Stochastic Rounding）。</li>
+          <li><strong>组内分位数相对的“推理长度 + 交互轮次”联合惩罚</strong>：为了支持五档推理力度（用标量 $b$ 表示，效率惩罚系数 $k(b)$ 随 $b$ 增大呈指数衰减），需要在奖励中加入成本约束。团队实验中发现，如果像常规做法那样只惩罚推理 Token 长度，模型会缩短单轮思考，但转而通过频繁调用工具和反复修改来弥补，结果总轮次居高不下，执行过程变得细碎且泛化变差。同时，Agent 轨迹长度呈重尾分布，如果使用绝对长度惩罚并设上限，所有长轨迹都会撞上惩罚上限拿到完全相同的扣分，丧失压缩长尾的梯度信号。为此，M4 同时对推理 Token 数 $\ell_{b,j}$ 和交互轮次 $n_{b,j}$ 施以扣分，并且各自减去同一 $(x, b)$ 子组内的经验下分位数基线 $(q_{x,b}^\ell, q_{x,b}^n)$：<p>$$r_{b,j}^{\text{eff}} = -\min\left\{ C_{\max},\; k(b)\left( \frac{[\ell_{b,j} - q_{x,b}^\ell]_+}{L_{\text{norm}}} + \gamma \frac{[n_{b,j} - q_{x,b}^n]_+}{N_{\text{norm}}} \right) \right\}$$</p><p>为了防止“短但做错的轨迹”得分反超“长但做对的轨迹”，上限 $C_{\max}$ 被严格限制在正负样本奖励差以内（例如二元奖励下取 $C_{\max} &lt; 1$），使效率项只在同类样本内部重排先后。在 DeepSWE v1.1 的对比实验（涵盖 mini-SWE-agent 与 OpenCode 两种框架）中，加上轮次惩罚后，交互轮次显著下降、单轮输出的 Token 数反而有所上升，最终总输出长度缩短了约 20%，且五档力度下的 Pass@1 帕累托前沿整体向左上移动（即更少的总 Token 拿到了更高的通过率）。</p></li>
+          <li><strong>多框架混训、行为惩罚与超长轨迹分段续采</strong>：各专家同时在多种外部 Harness 上混合采样以提升协议鲁棒性；在结果奖励之外，对非法工具调用、重复动作、无意义的大范围文件搜索施加规则惩罚；对于无需有状态沙箱且支持中间打分的超长任务，支持先在部分轨迹片段上采样训练，同时将中间状态存回提示池供后续迭代接着往下采样。</li>
+        </ol>
+        <h3>5.3 多教师在线策略蒸馏（Scale-In: MOPD）</h3>
+        <p>28 个专家训练完成后，需要合并回一个通用模型。M4 采用基于采样 Token 监督的多教师在线策略蒸馏（MOPD）：由学生模型在线采样生成完整轨迹，按样本所属领域 $d$ 路由给唯一对应的冻结专家 $E_d$，由该专家在完全相同的交互上下文（包含 Prompt、历史输出、工具返回和环境观测）下做一次批量 Prefill，计算采样 Token 上的对数概率差并做双侧截断：</p>
+        <p>$$\Delta_t^{(d)} = \log \pi_{E_d}(y_t \mid x, y_{&lt;t}) - \log \pi_{\text{roll}}(y_t \mid x, y_{&lt;t}), \quad A_t^{(d)} = \text{clip}(\Delta_t^{(d)}, -c_A^-, c_A^+)$$</p>
+        <p>随后直接把 $A_t^{(d)}$ 当作优势函数代入前面的 CISPO 目标（不叠加额外中心化或结果奖励）更新学生参数。这种设计不需要专家自己挂接庞大的沙箱集群去跑采样，也不需要计算和传输词表大小的完整 Logits 分布，使几十个 3T 级专家的联合蒸馏在工程上变得可行。领域采样权重综合考虑专家在本领域的提升幅度、域外表现、Token 效率以及学生吸收该能力的梯度消耗动态设定。</p>
+        <p>在把 MOPD 扩展到 28 个异构专家时，报告解决了两个关键的优化与效率问题：</p>
+        <p>第一是<strong>降低 Muon 动量系数以消除在线过冲与系统偏差漂移</strong>。不同于固定离线数据集上的 SFT，MOPD 的数据分布随学生异步采样持续变化，且每次更新更具选择性，许多权重矩阵和奇异方向几乎不含当前任务信号，理应停留在 SFT 初值附近。实验发现，沿用默认的 Muon 动量 $\beta = 0.95$ 会在早期造成专家—学生对数概率差剧烈下掉，并停留在较差的平台（$-0.060$），而把 $\beta$ 降到 $0.80$ 后则能快速恢复并收敛到更小的稳态差距（$-0.048$）。报告给出了清晰的机理分析：Muon 每步都会通过 Newton-Schulz 迭代将有效奇异值推向 1，固定了总更新尺度，因此信号质量主要体现在方向结构上。将随机梯度拆写为“变化的学习信号 + 微弱的算子/工程系统偏差 + 零均值采样噪声”后，$\beta = 0.95$ 把各向同性的随机采样噪声压得太低，反而让原本淹没在噪声底下的微弱持续偏差在无信号方向上显露出来，被正交化操作放大成定向的参数漂移；降低 $\beta$ 虽然增大了单步方向噪声，却削弱了相邻步之间的时间相关性，使噪声在步与步之间相互抵消（理论预测 $\beta$ 从 $0.95$ 降至 $0.80$ 后百步纯噪声位移比降至 $0.466\times$，与全部 64 层路由器实测的 $0.464\times$ 高度吻合）。另一方面，在线蒸馏一旦因惯性过大产生过冲、把学生推入劣化的采样状态区，专家只能在学生新访问的劣化状态上打分，无法像离线监督学习那样直接给出拉回原优点的恢复梯度。更进一步，由于 Muon 在正交化前先做了一次 Nesterov 前瞻，实际进入正交化的矩阵是 $u_s = (1 - \beta^2) g_s + \beta^2 m_{s-1}$，在 $\beta = 0.80$ 时当前步梯度已经占到了 $36\%$ 的线性权重和 $74\%$ 的方差能量，有效记忆已经很短，因此继续降到 $\beta = 0.50$ 并不会带来额外收益。</p>
+        <p>第二是<strong>分阶段视野扩展（Staged Horizon Expansion）</strong>。如果从一开始就在完整长轨迹上做蒸馏，会遇到三个问题：首先，专家与学生的概率差距主要集中在交互早期，此时上下文与专家自身熟悉的状态分布对齐最好、校准度最高；其次，随着轮次推进，学生动作与环境反馈的微小差异不断累积，轨迹后半段对专家而言逐渐偏离分布（OOD），专家在这些偏离尾部给出的对数概率不再可靠，会产生系统性的上下文偏差（而非零均值噪声），在按 Token 聚合损失时淹没早期的干净梯度，导致性能过早见顶；最后，长尾轨迹消耗了大量采样和打分算力。因此，MOPD 先在截断的轨迹前缀上训练，收敛后再评估哪些依赖收尾校验行为的领域需要放开视野长度。由于此时学生已经掌握了前半程，放开长度后的后半程轨迹也能与专家分布保持对齐。在 DeepSWE v1.1、ProgramBench 和 AutomationBench 上的对比显示，仅在前缀阶段，学生就用全长训练 10%–15% 的 GPU 时追回了 80% 以上的专家性能差距；经历后续视野扩展后，在 40% 的总算力预算内追平或微幅超过了对应领域专家，而从头全长蒸馏在消耗超过 2.5 倍算力后仍低于专家水平。由于专家只参与前向打分，整个 MOPD 被运行为自适应多阶段工作流，支持在训练中途随时接入新训练好或升级后的专家，无需从头重跑。</p>
+        <h3>5.4 Forge 与 AFlow：面向 3T 模型的后训练基础设施</h3>
+        <p>为了支撑 2.74T 模型在百万上下文、数十种外部 Agent 框架和几十个专家模型下的强化学习，团队升级了后训练系统 <strong>Forge</strong> 并配套了零侵入执行层 <strong>AFlow</strong>：</p>
+        <ul>
+          <li><strong>共享池角色热切换与预测式 Rollout 调度</strong>：采样节点与训练节点共处于同一个加速器池中，采样内部采用编码（ViT）—Prefill—Decode（EPD）解耦架构，并额外划出少量跑 Fast MegaEngine 的低延迟长尾解码节点。报告指出，传统按流量指标滞后扩缩容的思路源于外部请求到达不可控的在线服务；但 RL Rollout 是一个完全封闭受控的系统——总并发、每个会话所处的轮次、正在执行的工具调用和已累积上下文全部由框架集中追踪。于是 AFlow 维护全局会话表，每隔 5 秒用统一的轨迹预测模型预估在途工具调用的剩余耗时与返回长度、以及每条会话剩余的轮次与生成 Token 数；Forge 调度器结合显存约束和切换成本做前瞻规划，提前调整 Prefill 与 Decode 节点配比（借助启动时在预留虚拟地址空间内预捕获的双角色执行图与按需物理显存映射，M4 的原地 P/D 角色热切换仅需 5–10 秒，在途请求可保留已生成前缀无缝续跑），同时将预测剩余最长的 Top-$K$ 轨迹提前路由至 Fast MegaEngine。相比固定 P/D 配比和滞后响应切换，预测式调度将单位时间完成的有效轨迹吞吐分别提升了 51% 和 13%。当已完成轨迹凑够一个训练批次后，系统立即进入半异步阶段：主力节点切换为 Trainer 开始参数更新，留下一小部分 Fast MegaEngine 节点（MOPD 下则直接复用空闲下来的专家节点）直接迁移 KV 状态继续跑完剩余长尾请求，并记录分段策略版本号用于离策略修正。这一机制在不损失吞吐的前提下将 P90 和 P99 策略陈旧度分别降低了 37% 和 68%。</li>
+          <li><strong>Checkpoint Service 与基于增量的专家秒级热切换</strong>：单个 MOPD 实验往往同时涉及超过 40 个细分专家模型，由于各领域请求量严重倾斜，给每个专家独占实例会造成大量空闲，必须在共享实例上按队列深度和滑动窗口阻塞情况时分复用。如果每次切换从文件系统加载 3T 模型权重，I/O 耗时超过 100 秒。Forge 的 Checkpoint Service 将权重预加载在由主机 DRAM 和 SSD 组成的分布式存储池中走 RDMA 拉取，并利用所有领域专家均微调自同一基座、权重差异较小的特点，预计算并压缩权重增量（Delta）。实测压缩后的增量体积仅占完整权重的 1%–10%，切换时直接通过 RDMA 拉取增量并在加速器上原地解压，将 3T 模型的专家切换时间压缩到了 10 秒以内。</li>
+          <li><strong>采样与训练双向协同的四项优化</strong>：
+            <ol>
+              <li><strong>Tree-MSA（前缀共享树训练）</strong>：Agent 轨迹中常见的上下文压缩、历史改写和子 Agent 调用会让同一次任务的多次模型调用共享很长的公共前缀。如果拆成多条独立序列训练，会在十万级上下文上反复重算前缀。Tree-MSA 按 MSA2 的 16-Token 块边界将同一轨迹的多次调用合并为一棵前缀树，配合树掩码（索引分支选块同样受树掩码约束，并按实际可见祖先长度均衡切分 CP）使公共前缀只算一次，前向输出再按位置映射拆开算损失，保证损失与梯度同独立序列训练严格等价。当树大小超过单行打包容量 $M$ 需要跨行拆分时，采用“主路径优先打包”（先把最长的主干路径和深层分叉装入首行，只把靠近根部的浅层短分支拆去次行），避免按时间顺序打包导致次行重复拷贝深层主干前缀。</li>
+              <li><strong>采样驱动的专家负载均衡（Rollout-Driven EPLB）</strong>：预训练只能靠历史步外推专家负载，而 RL 训练消费的就是刚刚采样出来的那批轨迹。Forge 直接把推理引擎在采样时记录的逐 Token 专家分配传回：训练步开始前先在节点间按小批次统计把扎堆的热点专家与对端冷专家连同优化器状态一起互换（Expert Shuffle）；单层执行时再针对局部热点，把当前层热点专家权重通过节点内高速互联流式复制到同节点其他卡的临时层缓冲区分担计算（用完即释放，不增加常驻显存）；权重同步回下一轮采样时，则用上一轮统计直接更新跨节点常驻专家和冗余副本布局。这套组合使训练效率提升约 15%，采样解码吞吐提升 18%。</li>
+              <li><strong>DSpark 在线联合训练与采样锚点重放（RAR）</strong>：随着 RL 策略不断演进，若固定草稿模型不变，投机解码的期望接受长度（EAL，含奖励 Token）会从 4.42 逐步掉到 4.23；令人意外的是，即便在线联合训练 DSpark，如果只是在序列上均匀随机采样训练锚点，接受长度依然几乎与冻结基线同步下跌。原因在于真实采样时草稿模型主要在目标策略的高熵位置被拒绝，而每一次被拒绝的位置又恰好成为下一段投机起草的起点，因此真实的起草锚点分布是高度非均匀的。均匀采样把大量监督预算浪费在了原本就很容易接受的低熵位置。Forge 引入 <strong>Rollout Anchor Replay（RAR）</strong>，直接记录采样时真实触发起草的锚点位置并从中采样训练，使整个 RL 过程中 EAL 稳定保持在 4.4–4.6 之间。</li>
+              <li><strong>共享视觉编码器</strong>：RL 期间冻结 ViT 和投影层，并将推理与训练的图像预处理做到逐比特一致。独立出来的共享视觉编码节点在采样阶段算完的视觉特征直接写入全局存储池，后续多轮 Prefill 和训练节点直接读取复用；遇到缓存未命中时，训练节点将其视为流水线第 0 级之前的远端阶段按微批次通过 RDMA 流式拉取，使多模态 RL 端到端吞吐提升了 4.6%。</li>
+            </ol></li>
+          <li><strong>分级在线容错与 AFlow 零侵入网关</strong>：每轮迭代异步保存快照将最大回滚限制在一步以内；推理侧由本地守护进程持有显存权重句柄，进程崩溃后新实例可在约 7 秒内直接认领显存恢复，硬件故障则平滑换入平时充当低优可抢占采样节点的备用机，不丢弃在途长轨迹。最上层的 <strong>AFlow</strong> 在模型边界放置了一个兼容 OpenAI 与 Anthropic 接口的推理网关：外部任何黑盒 Agent 框架（如 Claude Code、Codex、OpenCode 等）只需把模型请求地址指向该网关，网关就会在后台透明完成采样参数注入、Token 与行为对数概率绑定，并自动区分主对话轮次、上下文压缩和辅助调用以选择性屏蔽策略梯度更新，无需改动外部框架源码即可保持训练与真实部署环境一致。</li>
+        </ul>
+        <h2>六、 评测表现与真实场景验证</h2>
+        <h3>6.1 标准基准评测</h3>
+        <p>报告在五个能力方向共 30 个基准上评估了 MiniMax-M4（默认采样参数 <code>temperature=1.0, top_p=0.95</code>，主表汇报 <code>max</code> 推理力度），对比了三个代表性开源模型（<code>Kimi K3.1 Pro</code>、<code>DeepSeek-V4.1-Flash-1017</code>、<code>GLM-5.3</code>）和四个闭源旗舰模型（<code>Claude Fable 5.2</code>、<code>Claude Opus 5.5</code>、<code>GPT-6.2 Sol</code>、<code>Gemini 4 Neon</code>）。在全部 30 项评测中，M4 在 <strong>27 项</strong>上取得了所列开源模型中的最高分。部分代表性指标摘录如下：</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>类别</th>
+                <th>评测基准</th>
+                <th class="num">MiniMax-M4</th>
+                <th class="num">Kimi K3.1 Pro</th>
+                <th class="num">DS-V4.1-Flash</th>
+                <th class="num">GLM-5.3</th>
+                <th class="num">Claude Fable 5.2</th>
+                <th class="num">Claude Opus 5.5</th>
+                <th class="num">GPT-6.2 Sol</th>
+                <th class="num">Gemini 4 Neon</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>代码工程</td>
+                <td>FrontierCode-AA 2.0</td>
+                <td class="num"><strong>33.0</strong></td>
+                <td class="num">25.5</td>
+                <td class="num">28.2</td>
+                <td class="num">21.6</td>
+                <td class="num">48.8</td>
+                <td class="num">46.9</td>
+                <td class="num">44.4</td>
+                <td class="num">44.4</td>
+              </tr>
+              <tr>
+                <td>代码工程</td>
+                <td>SWE-Marathon v1.2</td>
+                <td class="num"><strong>44.0</strong></td>
+                <td class="num">39.2</td>
+                <td class="num">29.2</td>
+                <td class="num">32.9</td>
+                <td class="num">73.3</td>
+                <td class="num">72.5</td>
+                <td class="num">69.2</td>
+                <td class="num">58.3</td>
+              </tr>
+              <tr>
+                <td>代码工程</td>
+                <td>ProgramBench</td>
+                <td class="num"><strong>40.0</strong></td>
+                <td class="num">31.5</td>
+                <td class="num">29.1</td>
+                <td class="num">19.0</td>
+                <td class="num">63.5</td>
+                <td class="num">65.0</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+              </tr>
+              <tr>
+                <td>代码工程</td>
+                <td>Terminal Bench 4.1</td>
+                <td class="num">56.6</td>
+                <td class="num"><strong>68.2</strong></td>
+                <td class="num">32.3</td>
+                <td class="num">40.9</td>
+                <td class="num">61.6</td>
+                <td class="num">59.1</td>
+                <td class="num">60.1</td>
+                <td class="num">65.2</td>
+              </tr>
+              <tr>
+                <td>前端与设计</td>
+                <td>Code Arena (WebDev)</td>
+                <td class="num"><strong>1725.0</strong></td>
+                <td class="num">1682.0</td>
+                <td class="num">1661.0</td>
+                <td class="num">1623.0</td>
+                <td class="num">1819.0</td>
+                <td class="num">1818.0</td>
+                <td class="num">1752.0</td>
+                <td class="num">1759.0</td>
+              </tr>
+              <tr>
+                <td>前端与设计</td>
+                <td>DesignArena (HTML)</td>
+                <td class="num"><strong>1440.0</strong></td>
+                <td class="num">1402.0</td>
+                <td class="num">1361.0</td>
+                <td class="num">1335.0</td>
+                <td class="num">1460.0</td>
+                <td class="num">1445.0</td>
+                <td class="num">1466.0</td>
+                <td class="num">1437.0</td>
+              </tr>
+              <tr>
+                <td>科研与系统</td>
+                <td>FrontierCS 2 (FCI)</td>
+                <td class="num"><strong>46.6</strong></td>
+                <td class="num">32.0</td>
+                <td class="num">26.1</td>
+                <td class="num">34.0</td>
+                <td class="num">—</td>
+                <td class="num">53.0</td>
+                <td class="num">52.5</td>
+                <td class="num">56.3</td>
+              </tr>
+              <tr>
+                <td>科研与系统</td>
+                <td>Posttrain Bench v1.2</td>
+                <td class="num"><strong>38.2</strong></td>
+                <td class="num">36.5</td>
+                <td class="num">30.5</td>
+                <td class="num">34.5</td>
+                <td class="num">44.6</td>
+                <td class="num">43.8</td>
+                <td class="num">—</td>
+                <td class="num">40.6</td>
+              </tr>
+              <tr>
+                <td>科研与系统</td>
+                <td>RSI-Infra Bench</td>
+                <td class="num"><strong>22.5</strong></td>
+                <td class="num">10.0</td>
+                <td class="num">14.2</td>
+                <td class="num">13.8</td>
+                <td class="num">—</td>
+                <td class="num">40.0</td>
+                <td class="num">22.2</td>
+                <td class="num">43.2</td>
+              </tr>
+              <tr>
+                <td>通用与桌面</td>
+                <td>Agent Arena</td>
+                <td class="num"><strong>1194.0</strong></td>
+                <td class="num">1146.0</td>
+                <td class="num">1104.0</td>
+                <td class="num">1098.0</td>
+                <td class="num">1433.0</td>
+                <td class="num">1350.0</td>
+                <td class="num">1217.0</td>
+                <td class="num">1313.0</td>
+              </tr>
+              <tr>
+                <td>通用与桌面</td>
+                <td>OSWorld v2.1</td>
+                <td class="num"><strong>80.0</strong></td>
+                <td class="num">79.6</td>
+                <td class="num">69.3</td>
+                <td class="num">—</td>
+                <td class="num">89.3*</td>
+                <td class="num">81.8</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+              </tr>
+              <tr>
+                <td>芯片工程</td>
+                <td>Razavi-Bench</td>
+                <td class="num"><strong>94.3</strong></td>
+                <td class="num">84.8</td>
+                <td class="num">77.3</td>
+                <td class="num">—</td>
+                <td class="num">95.8</td>
+                <td class="num">97.7</td>
+                <td class="num">92.7</td>
+                <td class="num">97.5</td>
+              </tr>
+              <tr>
+                <td>金融与商业</td>
+                <td>Finance Agent v2</td>
+                <td class="num"><strong>66.7</strong></td>
+                <td class="num">61.5</td>
+                <td class="num">62.9</td>
+                <td class="num">65.0</td>
+                <td class="num">69.5</td>
+                <td class="num">67.9</td>
+                <td class="num">58.9</td>
+                <td class="num">68.6</td>
+              </tr>
+              <tr>
+                <td>金融与商业</td>
+                <td>Frontier Finance</td>
+                <td class="num"><strong>64.1</strong></td>
+                <td class="num">56.8</td>
+                <td class="num">57.4</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+                <td class="num">57.2</td>
+                <td class="num">47.0</td>
+                <td class="num">66.6</td>
+              </tr>
+              <tr>
+                <td>金融与商业</td>
+                <td>YC-Bench (净值 USD)</td>
+                <td class="num"><strong>2.9M</strong></td>
+                <td class="num">2.4M</td>
+                <td class="num">1.7M</td>
+                <td class="num">1.6M</td>
+                <td class="num">3.5M</td>
+                <td class="num">2.9M</td>
+                <td class="num">1.4M</td>
+                <td class="num">3.4M</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note">注：加粗数值为该行开源模型最高分；OSWorld v2.1 中 Fable 5.2 使用的是 Offline 子集分数，与其他模型的 Full Set 分数不可直接对比。</p>
+        <p>从表格可以看出两组清晰的事实：一方面，M4 在绝大多数开源对比中处于领先位置，并且在前端设计（<code>DesignArena</code>）、模拟电路推理（<code>Razavi-Bench</code>）、真实桌面操作（<code>OSWorld v2.1</code>）以及全部 7 项金融商业评测（如 <code>Frontier Finance</code>、<code>YC-Bench</code>）中，得分已经十分接近甚至在部分项目上超过了部分闭源旗舰模型；另一方面，在考察超长程复杂软件工程和底层科研能力的基准（如 <code>FrontierCode-AA 2.0</code>、<code>SWE-Marathon v1.2</code>、<code>Terminal Bench Science</code>、<code>FrontierRSI</code>）上，M4 与 <code>Claude Fable 5.2</code>、<code>Claude Opus 5.5</code> 等顶尖闭源模型之间依然存在十几个百分点以上的客观差距（此外在 <code>Terminal Bench 4.1</code>、<code>PMPP-Hard</code> 和 <code>GDPx v1.0</code> 三项上略低于 <code>Kimi K3.1 Pro</code>）。</p>
+        <p>在推理力度可控性上，从 <code>low</code> 逐步调高到 <code>max</code> 时，模型在内部 <code>Code++</code>、<code>OSWorld v2.1</code> 和 <code>Frontier Finance</code> 上的输出 Token 数与得分均呈严格单调递增，分别以 $1.5\times$、$1.9\times$ 和 $5.7\times$ 的 Token 消耗换取了 18.3、10.6 和 7.4 个百分点的提升，说明五档预算控制能够按预期工作。</p>
+        <h3>6.2 五类真实复杂任务验证</h3>
+        <p>除了标准榜单外，报告第 6.6 节用了相当大的篇幅展示模型在五类具备客观物理或工程检验标准的复杂工作流上的表现：</p>
+        <ol>
+          <li><strong>带真实物理参考的复合代码设计（3D、游戏与视频生成）</strong>：测试重点在于模型能否将代码作为统一接口串联多个工具，并在长链路中保持物理尺寸和时间同步的一致性。例如根据施工手册尺寸在 Blender 中还原石拱桥从木拱架支撑、合龙到拆架的全过程；根据 1888 年文献还原 200 钩提花织布机由 80 张穿孔卡驱动钩针与经纬线交织的网页交互模型；利用法国 IGN 激光雷达与哥白尼高程数据生成勃朗峰滑雪模拟器，导出的 2,002 个路径点高程与 4 米精度源测绘网格相比，中位绝对误差仅 0.30 米；在三轴铁路转向架视频中，用同一次物理仿真同时驱动 Blender 弹簧动画和慢动作镜头下的位移叠加曲线，保证画面特写与数据曲线在每一帧严格对齐。</li>
+          <li><strong>自动化密码分析与数学猜想证伪</strong>（基于内部网络安全检查点测试，均针对未标准化提交、减轮变体或公开挑战，已提前向原作者披露）：模型在同行评审的 CAESAR 竞赛优胜方案 <code>COLM0</code> 中发现结构缺陷，仅需两次加密查询即可完成伪造；在后量子签名 <code>SBCVOLE</code> 中利用压缩弱点在 0.06 秒内从单个签名提取完整私钥；将 NSA 块密码 <code>ARADI</code> 的实用单核密钥恢复从 5 轮推进到 8 轮；在过往 NIST 候选中先自行修补了 <code>LOCKER</code> 参考实现的内存损坏 Bug 以运行实验，再将其攻击线性方程组从 42 PB 压缩到 58 MB，2 秒内攻破全部 9 组参数；在 TII McEliece 公开挑战中攻克了 94 个 Track-2 实例（其中 55 个此前无人攻破），速度提升 6,180 至 43,400 倍；此外还构造出反例推翻了布尔 Bent 函数领域的两个 Tokareva 猜想，并用 Lean 4 完成了形式化验证。</li>
+          <li><strong>生产级开源仓库全量漏洞审计</strong>：针对传统基准只测“能否看懂单个已知 Bug”而忽视误报率的问题，团队挑选了 <code>rdesktop</code>、<code>proftpd</code>、<code>net-snmp</code>、<code>httpd</code>、<code>7zip</code>、<code>grafana</code>、<code>roundcubemail</code>、<code>django</code>、<code>rails</code>、<code>spring-ai</code> 共 10 个跨六种语言的生产仓库。为了防止模型找出真实未知漏洞却被当成误报扣分，团队先用三个模型对每个仓库做了 24 轮穷尽扫描并人工逐条核验，在 198 个历史 CVE 之外确认了 358 个此前未记录的真实漏洞，构成 556 个真值漏洞集。随后将 M4 接入标准 Claude Code 框架，仅给一句无引导的审计与修补指令：单次运行（Pass@1）自主定位并修补了超过 48.2% 的漏洞（偏重召回率的 $F_2$ 得分为 52.4%），三次独立运行（Pass@3）累计覆盖超过 70.9%。</li>
+          <li><strong>机构级金融与精算交付（Finance-Last-Exam）</strong>：与金融机构一线从业者共建了保留真实版本冲突、口径差异和脏数据的数据室测试。在一项包含 116 个文件、7,877 页材料的并购任务中，M4 单次自主运行（158 次模型调用、164 次工具调用，耗时不到两小时）交付了包含 1,078 行、3,846 个动态公式（957 个跨表引用）的三表联动 LBO 模型与假设备忘录，独立重算确认全部 3,846 个公式零错误，且自建的资产负债表配平等 10 项完整性校验全部通过；在另一项包含 621,255 行记录的加拿大商业车险精算定价任务中，模型单次运行约 3 小时，自主剔除 24.4 万行诱饵数据、对近 5 万行分期保费去重（避免保费虚增 3.9 倍），交付了以 25 张工作表、55.7 万行、20,815 个零错误动态公式为核心的 12 文件定价委员会完整材料包。</li>
+          <li><strong>芯片设计与真实 FPGA 硬件点亮</strong>：M4 操作华大九天（Empyrean）商业 EDA 工具链完成了模拟与数字两类闭环。模拟侧在 PyAether 生态中直接操作原生电路数据库并耦合 ALPS 仿真，批量将 200 个开源模拟电路拓扑迁移为可自动仿真验证的原理图。数字侧则从初代 MSA 论文和派生的硬件架构规范出发，自主编写 RTL 代码与验证平台（与黄金参考模型逐比特对齐），查阅 EDA 手册编写综合、布局布线、静态时序分析与物理验证（DRC/LVS）全流程脚本，在 ASAP7 7nm 工艺库上完成了数百万门规模的物理实现；更进一步，团队将该设计烧录到 AMD Alveo V80 等两套物理 FPGA 平台上实测，在 100 MHz 下实现时序收敛，通过 4,920 万组测试向量逐比特验证，单层 32K 上下文注意力耗时 $136\,\mu\text{s}$，并与同服务器的 GPU 异构协同跑通了开源 33.1B 参数 <code>MiniMax-H3</code> 音视频生成模型的实际推理，输出了音画同步的视频片段。</li>
+        </ol>
+        <h2>七、 局限性与总结</h2>
+        <p>报告最后一节较为坦诚地列出了当前版本的八项局限：</p>
+        <ol>
+          <li><strong>预训练仍未充分扩展</strong>：预训练规模还有很大提升空间，且专业领域的语料覆盖仍存在缺口；</li>
+          <li><strong>Mid-Training 规模与评估颗粒度不足</strong>：Mid-Training 数据总量仍然偏小，且数据流水线内部各处理环节对下游能力的具体影响还缺乏系统性的分段评估；</li>
+          <li><strong>与顶尖闭源模型的软件工程差距</strong>：如前文评测所示，在复杂编程基准上与国际最前沿闭源模型相比仍有明显差距；</li>
+          <li><strong>推理力度自适应与产物一致性</strong>：模型在根据任务难度自主匹配思考开销方面还不够理想，面对细粒度专家要求时，偶尔会出现“文字声称已满足要求、但实际生成的产物并未严格对齐”的情况；</li>
+          <li><strong>日常电脑操作的实用效率与交互干扰</strong>：高分并不直接等于好用，多轮视觉感知和推理开销使得常规操作往往比人手操作更慢，且部分桌面框架（尤其是 Windows 平台）仍会与用户争抢输入焦点和窗口，影响人机协同体验；</li>
+          <li><strong>代码驱动生成的有机体与复杂物理效果</strong>：用代码生成人物、动物等有机体的视觉真实感和自然动作依然困难，复杂多物体动力学以及达到商业大作水准的游戏工程整合也远未成熟；</li>
+          <li><strong>科学领域覆盖尚浅</strong>：面向科研工作流的训练扩展还处于起步阶段；</li>
+          <li><strong>多教师合并时的行为冲突</strong>：在 MOPD 聚合阶段，不同领域的教师模型之间可能出现行为习惯冲突，导致合并后的单一模型在部分能力上的峰值表现和 Token 效率尚未完全追平对应的单领域专家。</li>
+        </ol>
+        <p>总体来看，MiniMax-M4 技术报告最有参考价值的地方，在于它没有把模型架构、系统内核和强化学习算法当成彼此独立的模块分别优化，而是围绕“异构硬件显存与功耗受限”这一具体边界条件做整体权衡：用 128:1 共享 KV、16-Token 块对齐 4 KiB 页以及两层前瞻来同时服务高算术强度内核与 SSD 卸载；把硬件降频和在线采样轨迹预测显式纳入推理与 RL 调度模型；再用自动化防作弊环境合成（MSynth + Mill）配合“分领域 FP4 RL + 低动量分阶段在线蒸馏（MOPD）”解决近 3T 模型上的多任务强化学习扩展问题。对于关注大模型底层基础设施协同设计和大规模 Agent 强化学习落地的读者而言，报告中给出的大量失败模式分析（如 VO-RoPE 低精度舍入误差、投影层功耗外部性、单罚长度引发的多轮碎片化、Muon 高动量在异步在线蒸馏中的噪声压制与过冲、投机草稿模型均匀采样的失配等）都具有很直接的工程参考意义。</p>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="../blog.html"><span class="lang-en">← All notes</span><span class="lang-zh">← 全部笔记</span></a></span>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+</body>
+</html>

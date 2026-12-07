@@ -761,6 +761,54 @@ main {
   margin: 1.3em 0;
 }
 
+.article-content .table-wrap {
+  overflow-x: auto;
+  margin: 1.4em 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.article-content table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+  line-height: 1.55;
+}
+
+.article-content th,
+.article-content td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.article-content th {
+  background: var(--bg-subtle);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.article-content tr:last-child td {
+  border-bottom: none;
+}
+
+.article-content td.num,
+.article-content th.num {
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.article-content .table-note {
+  font-size: 0.83rem;
+  color: var(--text-muted);
+  margin-top: -0.7em;
+  margin-bottom: 1.3em;
+}
+
 /* Embedded Figure inside Article */
 .article-figure {
   margin: 26px 0;
