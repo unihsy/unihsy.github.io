@@ -82,10 +82,14 @@
 
         <h3>1.1 CoCo-VAE：量化前协同注入与抗坍塌残差量化</h3>
         <p>
-          单纯依赖商品标题与主图的视觉文本表征，往往难以刻画真实搜索中的替代与比较关系（例如外观差异较大、但在特定场景下经常被同一批用户反复对比的两款商品）。既往工作（如 LETTER、ETEGRec）尝试直接在离散码本空间施加协同对齐约束，这容易迫使内容特征差异较大的商品硬性绑定到同一码字，加剧码本坍塌。
+          为了看清现有两类 SID 离散化方案各自的死结，不妨看一个具体的电商商品分布例子。假设商品库里有四类商品：<strong>跑鞋 A</strong>（深色极简公路跑鞋）与 <strong>跑鞋 B</strong>（亮色越野混血半马跑鞋）外观与标题措辞差异很大，但在“雨天半马防滑鞋”这一搜索词下经常被同一批用户反复同场点击比价；跑鞋大类整体是高频爆款区，同场景下聚集了数百款热门跑鞋；<strong>帆布鞋 C</strong> 外观配色与 A 极为相似但毫无跑步属性；<strong>冰壶鞋 D</strong> 则是极少被检索的冷门长尾品类。理想情况下，我们希望 A 和 B 共享相同的前两位 SID 前缀（如 <code>[42, 7, 11]</code> 与 <code>[42, 7, 23]</code>），方便解码器顺着同一前缀一并召回，同时又在末位区分开各自单品。但两类主流方案在这里都会顾此失彼：
         </p>
+        <ul>
+          <li><strong>为什么 <code>RQ-KMeans</code> 会让协同关系失真？</strong> <code>RQ-KMeans</code> 先冻结上游双塔产出的商品向量，再逐层跑离线聚类。第一层减掉“鞋靴”粗中心 $\mathbf{c}_1$ 后，第二、三层面对的是残差向量 $\mathbf{e} - \mathbf{c}_1$，聚类目标只优化欧氏重构误差、没有任何行为损失继续约束——此时 A 与 C 在配色材质上的表观相似性很容易压过原本微弱的比价共现信号，把同场景的 A 和 B 拆进不同子簇。更直接的破坏来自<strong>容量均衡约束（Balanced K-Means）</strong>：热门跑鞋簇一旦装满预设配额，均衡算法就会把溢出的同场景跑鞋强行挪到隔壁原本装帆布鞋 C 甚至冷门冰壶鞋 D 的空闲簇里。反映在指标上，码本覆盖率虽然好看，但同一前缀下混入了大量跨场景商品。</li>
+          <li><strong>为什么 <code>RQ-VAE</code> 一加协同监督就容易码本坍塌？</strong> <code>RQ-VAE</code> 支持端到端加行为损失，但标准硬量化每层只给最近邻的 <strong>1 个码字</strong>回传梯度。由于电商点击呈极端幂律分布，绝大多数共现日志都集中在跑鞋这类头部爆款上；一旦直接施加协同对齐（尤其像 LETTER、ETEGRec 那样直接约束离散码本），数百款与热词共现过的跑鞋会在表征空间里向同一团热门中心剧烈收缩，最终齐刷刷撞上同一个编码（例如全变成 <code>[42, 7, 11]</code>），丧失单品区分度；而冷门冰壶鞋 D 附近的成千上万个码字长期分不到样本和梯度，彻底沦为“死码”（Dead Codes）。</li>
+        </ul>
         <p>
-          CoCo-VAE 的做法是将协同对比约束前移至<strong>量化前的连续表征空间</strong>。设 Query 与商品特征经各自编码器映射为连续向量 $\mathbf{e}_q = f_q(\mathbf{x}_q)$ 与 $\mathbf{e}_i = f_i(\mathbf{x}_i)$，模型利用历史日志中的“Query–商品交互对”（Q2I）与“同会话高频共现商品对”（I2I），以批内其余商品作为负样本构造两项 InfoNCE 损失：
+          CoCo-VAE 的核心思路，是不做“把溢出的热门跑鞋硬踢去冷门簇”的反向均衡，而是<strong>先在连续空间温和拉近协同商品，再把冷门闲置死码动态搬家到热门区域帮其分担细分容量</strong>。具体而言，它将协同对比约束前移至<strong>量化前的连续表征空间</strong>：设 Query 与商品特征经各自编码器映射为连续向量 $\mathbf{e}_q = f_q(\mathbf{x}_q)$ 与 $\mathbf{e}_i = f_i(\mathbf{x}_i)$，模型利用历史日志中的“Query–商品交互对”（Q2I）与“同会话高频共现商品对”（I2I），以批内其余商品作为负样本构造两项 InfoNCE 损失：
         </p>
         <p>
           $$\mathcal{L}_{\mathrm{Q2I}} = -\frac{1}{B_Q}\sum_{q\in\mathcal{Q}^{+}} \log \frac{\exp\!\left(\operatorname{sim}(\mathbf{e}_q,\mathbf{e}_{i_q})/\beta_{\mathrm{Q2I}}\right)}{\sum_{k=1}^{B}\exp\!\left(\operatorname{sim}(\mathbf{e}_q,\mathbf{e}_k)/\beta_{\mathrm{Q2I}}\right)}, \qquad \mathcal{L}_{\mathrm{I2I}} = -\frac{1}{B_I}\sum_{j\in\mathcal{I}^{+}} \log \frac{\exp\!\left(\operatorname{sim}(\mathbf{e}_j,\mathbf{e}_{i_j})/\beta_{\mathrm{I2I}}\right)}{\sum_{k\neq j}\exp\!\left(\operatorname{sim}(\mathbf{e}_j,\mathbf{e}_k)/\beta_{\mathrm{I2I}}\right)}.$$
