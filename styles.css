@@ -842,6 +842,29 @@ main {
   margin-top: 10px;
   font-size: 0.83rem;
   color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.article-figure img.paper-fig {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 10px;
+}
+
+.article-figure-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 720px) {
+  .article-figure-pair {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Footer */

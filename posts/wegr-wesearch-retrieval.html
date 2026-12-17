@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>微信搜索的两条统一召回路线：WeGR 与 WeSearch 论文解读 · Shihao Yang</title>
+  <meta name="description" content="对比解读微信团队近期发表的 WeGR（电商生成式检索：CoCo-VAE 与 DHPO）与 WeSearch（十亿级图文两阶段模型中心化检索：RQ-KMeans 选簇、OPQ+ADC 粗筛与特征感知 FFN），探讨离散量化编码在不同搜索形态下的职责边界。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="../styles.css?v=6" />
+  <script src="../site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="../index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="../publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="../projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="../blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article>
+      <div class="article-header">
+        <a href="../blog.html" class="article-back"><span class="lang-en">← Back to notes</span><span class="lang-zh">← 返回笔记列表</span></a>
+        <h1 class="article-title">微信搜索的两条统一召回路线：WeGR 与 WeSearch 论文解读</h1>
+        <div class="article-byline">December 17, 2026 · Shihao Yang · Papers: <a href="https://arxiv.org/abs/2610.16979" target="_blank" rel="noopener">WeGR (arXiv:2610.16979)</a> · <a href="https://arxiv.org/abs/2611.00530" target="_blank" rel="noopener">WeSearch (arXiv:2611.00530)</a></div>
+      </div>
+
+      <div class="article-content">
+        <p>
+          工业级搜索系统长期依赖多路并行召回（倒排索引、多组双塔 ANN、协同过滤及业务规则通道）来保障候选覆盖率。随着通道数量增加，线上服务不仅要承担多套索引维护与跨通道通信的固定开销，合并后的庞大候选集也会直接推高下游粗排（Pre-Ranking）的特征拉取与模型推理成本；同时，各路召回独立优化的训练目标往往与最终业务转化或用户满意度存在偏差。
+        </p>
+        <p>
+          2026 年 10 月下旬，微信团队先后公开了两篇旨在收敛多路召回架构的工业落地论文：<a href="https://arxiv.org/abs/2610.16979" target="_blank" rel="noopener"><strong>WeGR</strong></a>（面向电商与直播搜索）与 <a href="https://arxiv.org/abs/2611.00530" target="_blank" rel="noopener"><strong>WeSearch</strong></a>（面向公众号文章与图文内容搜索）。两项工作都借助残差或乘积量化把高维连续向量映射为离散整数编码，也都通过削减传统多路召回显著降低了线上资源开销与延迟，但它们在核心架构上做出了截然不同的选择：
+        </p>
+        <ul>
+          <li><strong>WeGR</strong> 沿用了自回归生成式检索（Generative Retrieval）路线，将单件商品编码为三层层次化语义 ID（Semantic ID, SID），由轻量级 Decoder 模型直接根据 Query 与用户历史上下文逐位解码生成候选商品的 SID，并通过动态视界策略优化（DHPO）对齐点击与下单反馈；</li>
+          <li><strong>WeSearch</strong> 则明确指出了固定层次化 SID 在多主题长图文检索中的结构性局限，转而采用“簇级候选空间压缩 + 原子文档细粒度打分”的两阶段模型中心化（Model-Centric）路线：离线聚类仅用于在线圈定高召回候选子集，真正的文档区分完全交由基于 OPQ 编码的非对称距离计算（ADC）与融合文档侧特征的前馈网络（FFN）在单篇文档粒度上完成。</li>
+        </ul>
+        <p>
+          将这两篇同出微信生态、几乎同期发表的论文放在一起对照阅读，能够很清晰地看到“自回归生成 SID”与“聚类约束下的参数化检索”各自成立的前提条件与工程边界。下文分别梳理两篇论文的核心机制、公式设计与实验结论，并在最后对两条路线的取舍做横向讨论。
+        </p>
+
+        <h2>一、 WeGR：面向电商搜索的行为感知编码与渐进策略优化</h2>
+        <p>
+          在电商搜索场景中，候选实体是结构化商品，单件商品的核心类目与功能语义相对集中，且用户历史交互序列（点击、加购、比价、下单）对当前搜索意图的消歧作用极强。WeGR 的目标是让单一自回归生成模型承担主要的语义与协同召回职责，从而大幅裁撤传统倒排与 ANN 通道送入下游粗排的候选配额（如图 1 所示）。
+        </p>
+
+        <div class="article-figure">
+          <img src="../assets/figs/wechat-retrieval/wegr-cascade-overview.png" alt="WeGR End-to-End Generative Retrieval vs Traditional Multi-Retrieval" class="paper-fig" />
+          <div class="fig-caption">
+            图 1（原论文 WeGR Fig. 1）：（a）引入 WeGR 后的统一检索流水线，在保留少量传统通道配额的同时削减其 80% 候选量；（b）传统电商搜索的多路召回级联架构。
+          </div>
+        </div>
+
+        <p>
+          要让自回归 SID 检索在工业级电商流量上真正替代多路召回，论文指出了两个必须解决的瓶颈：其一，<strong>离散化阶段如何兼顾协同行为信号与码本利用率</strong>——基于 RQ-KMeans 的聚类方法虽然能通过均衡约束提升码本覆盖，但上游双塔学到的协同共现关系容易在多层残差聚类中逐步失真；而端到端学习的 RQ-VAE 一旦引入协同监督，又极易引发热门码字聚集与码本坍塌（Codebook Collapse）。其二，<strong>生成阶段如何在稀疏结果奖励下对齐高价值转化</strong>——有监督微调（SFT）平等对待所有正样本似然，无法区分点击与成交的价值差异；若直接采用基于精确 SID 匹配的 GRPO，在有限采样预算下绝大多数序列得分为零，组内优势退化会导致策略性能甚至跌破 SFT 基线。
+        </p>
+        <p>
+          围绕这两个问题，WeGR 设计了由 <strong>CoCo-VAE</strong>（Collaborative and Collapse-free Tokenizer）与 <strong>DHPO</strong>（Dynamic Horizon Policy Optimization）组成的两阶段框架（图 2）。在线服务选用低延迟的 Decoder-only 架构（GPT-2 Small），三层残差码本规模设为 $(16384, 128, 128)$，模型按天依次执行增量 SFT 与 RL 更新。
+        </p>
+
+        <div class="article-figure">
+          <img src="../assets/figs/wechat-retrieval/wegr-framework.png" alt="Overview of the WeGR framework: CoCo-VAE and DHPO" class="paper-fig" />
+          <div class="fig-caption">
+            图 2（原论文 WeGR Fig. 2）：WeGR 整体架构。上半部分（a–c）为 CoCo-VAE 行为感知离散化器，包含首层码本刷新、量化前 Q2I/I2I 协同对比学习，以及样本级残差保真与码字级防碰撞正则（FAR）；下半部分（d–e）为会话级多正例 SFT 初始化与动态视界策略优化（DHPO），随训练进度将奖励评估和策略梯度掩码从首位粗前缀逐步扩展至完整 SID。
+          </div>
+        </div>
+
+        <h3>1.1 CoCo-VAE：量化前协同注入与抗坍塌残差量化</h3>
+        <p>
+          单纯依赖商品标题与主图的视觉文本表征，往往难以刻画真实搜索中的替代与比较关系（例如外观差异较大、但在特定场景下经常被同一批用户反复对比的两款商品）。既往工作（如 LETTER、ETEGRec）尝试直接在离散码本空间施加协同对齐约束，这容易迫使内容特征差异较大的商品硬性绑定到同一码字，加剧码本坍塌。
+        </p>
+        <p>
+          CoCo-VAE 的做法是将协同对比约束前移至<strong>量化前的连续表征空间</strong>。设 Query 与商品特征经各自编码器映射为连续向量 $\mathbf{e}_q = f_q(\mathbf{x}_q)$ 与 $\mathbf{e}_i = f_i(\mathbf{x}_i)$，模型利用历史日志中的“Query–商品交互对”（Q2I）与“同会话高频共现商品对”（I2I），以批内其余商品作为负样本构造两项 InfoNCE 损失：
+        </p>
+        <p>
+          $$\mathcal{L}_{\mathrm{Q2I}} = -\frac{1}{B_Q}\sum_{q\in\mathcal{Q}^{+}} \log \frac{\exp\!\left(\operatorname{sim}(\mathbf{e}_q,\mathbf{e}_{i_q})/\beta_{\mathrm{Q2I}}\right)}{\sum_{k=1}^{B}\exp\!\left(\operatorname{sim}(\mathbf{e}_q,\mathbf{e}_k)/\beta_{\mathrm{Q2I}}\right)}, \qquad \mathcal{L}_{\mathrm{I2I}} = -\frac{1}{B_I}\sum_{j\in\mathcal{I}^{+}} \log \frac{\exp\!\left(\operatorname{sim}(\mathbf{e}_j,\mathbf{e}_{i_j})/\beta_{\mathrm{I2I}}\right)}{\sum_{k\neq j}\exp\!\left(\operatorname{sim}(\mathbf{e}_j,\mathbf{e}_k)/\beta_{\mathrm{I2I}}\right)}.$$
+        </p>
+        <p>
+          由于对比约束只拉近连续空间的几何距离而不强制离散分配一致，共享使用场景的商品更易落在同一粗粒度前缀子树下，同时仍可由深层残差码字加以区分。
+        </p>
+        <p>
+          然而，引入协同信号不可避免地会把大量商品拉向高热度簇中心，加剧冷门码字闲置（Dead Codes）。CoCo-VAE 通过两层互补机制抑制坍塌：
+        </p>
+        <ol>
+          <li>
+            <strong>仅作用于首层（$L_1$）的码本刷新（Codebook Refresh）</strong>：用指数移动平均（EMA）维护第 $k$ 个码字在步 $t$ 的累计分配频次 $N_{k,t} = \gamma N_{k,t-1} + (1-\gamma)n_{k,t}$。一旦 $N_{k,t} \lt \tau$，判定该码字失活，并用当前高活跃码字 $\mathbf{ce}_{j,t}$ 加上微小的各向同性高斯扰动重新初始化：
+            $$\mathbf{ce}_{k,t} \leftarrow \mathbb{I}[N_{k,t}\ge \tau]\,\mathbf{ce}_{k,t}^{\mathrm{update}} + \mathbb{I}[N_{k,t}\lt \tau]\,(\mathbf{ce}_{j,t} + \boldsymbol{\epsilon}), \quad \boldsymbol{\epsilon}\sim \mathcal{N}(\mathbf{0}, 0.01^2\mathbf{I}).$$
+            论文特意将刷新严格限制在第一层 $L_1$（16,384 个码字），原因是深层码本拟合的是上游残差，若在深层频繁重置码字会破坏级联残差的几何稳定性。消融实验表明，去掉首层刷新是 CoCo-VAE 所有组件中性能跌落最大的一项（Order HR@6 从 <code>0.4103</code> 骤降至 <code>0.3712</code>）。
+          </li>
+          <li>
+            <strong>保真抗坍塌正则（Fidelity Anti-collapse Regularization, FAR）</strong>：为解决深层残差码本的梯度稀疏与碰撞问题，FAR 同时从样本侧和码字侧施加约束。在<strong>样本侧（残差保真 $\mathcal{L}_{\mathrm{fid}}$）</strong>，常规 RQ-VAE 的硬 Top-1 分配每次只给最近邻码字回传梯度，FAR 则对第 $l$ 层输入残差 $\mathbf{e}_i^{(l-1)}$ 取最相近的候选集 $T_i^{(l)}$，按余弦相似度 Softmax 权重（温度 $\beta_{\mathrm{fid}}=1.0$）聚合成软近似向量 $\hat{\mathbf{e}}_i^{(l)} = \sum_{k\in T_i^{(l)}} w_{ik}^{(l)}\mathbf{ce}_k^{(l)}$，最小化 $1 - \cos(\mathbf{e}_i^{(l-1)}, \hat{\mathbf{e}}_i^{(l)})$，从而把有效梯度扩散至邻近的相关码字。在<strong>码字侧（防碰撞正则 $\mathcal{L}_{\mathrm{collision}}$）</strong>，计算样本 $i$ 在第 $l$ 层全体 $M_l$ 个码字上的低温软分配概率 $\mathbf{p}_i^{(l)}$（$\beta_{\mathrm{coll}}=0.07$），直接惩罚批内不同样本软分配分布的内积重叠度：
+            $$\mathcal{L}_{\mathrm{collision}} = \frac{1}{L}\sum_{l=1}^{L}\frac{1}{B(B-1)}\sum_{i\neq j}\left\langle \mathbf{p}_i^{(l)}, \mathbf{p}_j^{(l)} \right\rangle, \qquad \mathcal{L}_{\mathrm{FAR}} = \lambda_{\mathrm{fid}}\mathcal{L}_{\mathrm{fid}} + \lambda_{\mathrm{collision}}\mathcal{L}_{\mathrm{collision}}.$$
+          </li>
+        </ol>
+        <p>
+          最终总损失为 $\mathcal{L}_{\mathrm{all}} = \lambda_{\mathrm{Rec}}\mathcal{L}_{\mathrm{Rec}} + \lambda_{\mathrm{FAR}}\mathcal{L}_{\mathrm{FAR}} + \lambda_{\mathrm{Q2I}}\mathcal{L}_{\mathrm{Q2I}} + \lambda_{\mathrm{I2I}}\mathcal{L}_{\mathrm{I2I}}$。论文表 1 与表 2 给出了一个值得注意的对比结论：不能孤立追求极致的码本利用率（CUR）或独立编码率（ICR）。
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>SID 构造方法（码本 16384×128×128）</th>
+                <th class="num">$\mathrm{CUR}_{L1}$</th>
+                <th class="num">$\mathrm{CUR}_{L1*L2}$</th>
+                <th class="num">$\mathrm{CUR}_{\text{Total}}$</th>
+                <th class="num">$\mathrm{ICR}$</th>
+                <th class="num">Click HR@6</th>
+                <th class="num">Order HR@6</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>RQ-VAE（标准端到端残差量化）</td>
+                <td class="num">99.96%</td>
+                <td class="num">68.11%</td>
+                <td class="num">0.89%</td>
+                <td class="num">0.09%</td>
+                <td class="num">0.1865</td>
+                <td class="num">0.3470</td>
+              </tr>
+              <tr>
+                <td>R³-VAE</td>
+                <td class="num">18.80%</td>
+                <td class="num">18.37%</td>
+                <td class="num">9.19%</td>
+                <td class="num">1.92%</td>
+                <td class="num">0.2352</td>
+                <td class="num">0.3599</td>
+              </tr>
+              <tr>
+                <td>RQ-OPQ</td>
+                <td class="num">100%</td>
+                <td class="num">95.56%</td>
+                <td class="num">1.33%</td>
+                <td class="num">22.64%</td>
+                <td class="num">0.2585</td>
+                <td class="num">0.3897</td>
+              </tr>
+              <tr>
+                <td>RQ-Kmeans + L3 Balance（末层强制均衡）</td>
+                <td class="num">100%</td>
+                <td class="num">95.56%</td>
+                <td class="num"><strong>52.30%</strong></td>
+                <td class="num"><strong>24.26%</strong></td>
+                <td class="num">0.2491</td>
+                <td class="num">0.3832</td>
+              </tr>
+              <tr>
+                <td>RQ-Kmeans（无强制末层均衡）</td>
+                <td class="num">100%</td>
+                <td class="num">95.56%</td>
+                <td class="num">21.33%</td>
+                <td class="num">6.92%</td>
+                <td class="num">0.2641</td>
+                <td class="num">0.4051</td>
+              </tr>
+              <tr>
+                <td><strong>CoCo-VAE（WeGR）</strong></td>
+                <td class="num">99.98%</td>
+                <td class="num">94.85%</td>
+                <td class="num">22.17%</td>
+                <td class="num">7.71%</td>
+                <td class="num"><strong>0.2759</strong></td>
+                <td class="num"><strong>0.4103</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note">数据整理自 WeGR 原论文 Table 1 与 Table 2（SFT 阶段离线评测，测试集各含 20,000 条点击/下单交互）。</p>
+        <p>
+          可以看到，标准 RQ-VAE 在总路径层面的码本利用率坍塌至 <code>0.89%</code>，检索性能显著落后；但如果在第三层强行做均衡分配（<code>RQ-Kmeans + L3 Balance</code>），虽然总码本利用率飙升至 <code>52.30%</code>、独立编码率达到 <code>24.26%</code>，下游 Order HR@6 反而比不加均衡的 RQ-Kmeans 下降了 2.19 个百分点。原因在于强制叶节点均匀分配会把大量语义不相关的长尾商品硬塞进相邻编码，破坏了前缀到叶节点的条件可预测性。CoCo-VAE 在前两层维持了约 95% 的高覆盖率、总利用率保持在自然反映品类簇密度的 <code>22.17%</code>，同时凭借协同信号对齐拿到了最高的下游召回率。这与我们在 <a href="minionesearch-ablations.html">MiniOneSearch 消融实验</a>中观察到的“过度均匀正则会割裂语义邻域、前两层前缀可预测性优先于底层零碰撞”在机理上是完全一致的。
+        </p>
+
+        <h3>1.2 DHPO 与 MSFT：对齐视界的渐进强化学习</h3>
+        <p>
+          完成 SFT 初始化后，生成模型需要进一步对齐不同交互行为的业务价值。记一次搜索会话 $(q, x)$ 下的真实正样本集合为 $\mathcal{Y}(x) = \{(\mathbf{y}^{(j)}, a^{(j)})\}_{j=1}^{M_x}$，其中 $\mathbf{y}^{(j)} = (y_1^{(j)}, \dots, y_L^{(j)})$ 为 $L=3$ 位的正例 SID，动作奖励设为下单 $r_o = 2$、点击 $r_c = 1$。
+        </p>
+        <p>
+          在进入 DHPO 的设计前，值得先梳理原论文实验中揭示的三类常见后训练失效模式：
+        </p>
+        <ul>
+          <li><strong>离线 DPO 类的共享前缀冲突</strong>：Chosen 与 Rejected 商品往往同属一个大类、共享前一位或前两位 SID 前缀，序列级 DPO 会在共享前缀 Token 上产生正负抵消的冲突梯度，同时容易通过压低负例概率而非抬高正例概率来刷高偏好间隔，导致 DPO（Order HR@6 <code>0.4051</code>）与 Listwise-DPO（<code>0.4042</code>）均低于 SFT 基线（<code>0.4103</code>）。</li>
+          <li><strong>标准 GRPO 的精确匹配稀疏性</strong>：每组采样 $G=8$ 条序列时，要求三位 SID 完全命中正例才能拿到非零奖励，大量采样组全军覆没、组内优势全为零，模型策略发生退化，Order HR@6 跌至 <code>0.3910</code>。</li>
+          <li><strong>引入外部精排模型打稠密奖励（GRPO-Ranker）的分布偏移</strong>：论文第 4.5 节专门构造了用线上精排模型连续打分替代结果奖励的 <code>GRPO-Ranker</code> 基线（Order HR@6 为 <code>0.4172</code>，仍低于无奖励模型的 DHPO <code>0.4217</code>）。其根本原因在于，工业精排模型是在上游召回和粗排过滤后的曝光子集上训练的，而生成式检索在采样探索时会触达全库中大量历史曝光极少的长尾商品；精排模型在这些分布外商品上的微小分差往往只是估计噪声，但经过 GRPO 的组内标准差归一化放大后，就会变成误导策略更新的虚假相对优势。</li>
+        </ul>
+        <p>
+          为了在不引入外部奖励模型的前提下克服奖励稀疏，DHPO 利用 CoCo-VAE 学到的层次化语义结构，设计了<strong>奖励评估视界与策略优化视界严格同步扩展</strong>的课程学习机制。设当前优化步数为 $n$，每经过 $\eta = 300$ 步将视界 $h \in \{1, \dots, L\}$ 推进一位：
+        </p>
+        <p>
+          $$h(n) = \min\!\left(1 + \left\lfloor \frac{n}{\eta} \right\rfloor,\, L\right), \qquad R_h(\mathbf{o}, x) = \max_{(\mathbf{y}, a)\in\mathcal{Y}(x)} r(a)\cdot \mathbb{I}\!\left[\mathbf{o}_{1:h} = \mathbf{y}_{1:h}\right].$$
+        </p>
+        <p>
+          当同一前缀命中会话内多个正例（例如同时覆盖了点击款与下单款的一级类目码字）时，取最高动作奖励。对组内 $G$ 条采样序列计算标准化相对优势 $\hat{A}_i = \frac{R_h(\mathbf{o}_i, x) - \operatorname{mean}(R_h)}{\operatorname{std}(R_h) + \delta}$ 后，<strong>DHPO 最核心的一步是只对前 $h$ 个 Token 计算裁剪策略梯度损失，屏蔽尚未纳入考核的后缀位置 $t \gt h$</strong>（对应图 2(e) 中的 <code>RL Loss Mask</code> 从 <code>[1,0,0]</code> 变为 <code>[1,1,0]</code> 再到 <code>[1,1,1]</code>）：
+        </p>
+        <p>
+          $$\mathcal{L}_{\mathrm{DHPO}} = -\frac{1}{G}\sum_{i=1}^{G} \frac{1}{h}\sum_{t=1}^{h} \min\!\left(\rho_{i,t}(\theta)\hat{A}_i,\; \operatorname{clip}\!\left(\rho_{i,t}(\theta), 1-\epsilon, 1+\epsilon\right)\hat{A}_i\right),$$
+        </p>
+        <p>
+          其中 $\rho_{i,t}(\theta) = \frac{\pi_\theta(o_{i,t}\mid x, \mathbf{o}_{i,\lt t})}{\pi_{\theta_{\mathrm{old}}}(o_{i,t}\mid x, \mathbf{o}_{i,\lt t})}$。这一步截断解决了前缀奖励的信用错配问题：假设真实下单商品为 <code>[42, 7, 11]</code>，模型采样出同系列未购买的 <code>[42, 7, 23]</code>，在 $h=2$ 阶段该序列凭借前两位命中获得 $+2$ 分，梯度只强化前两位的类目与子簇路由，不会错误抬高第三位错误码字 <code>23</code> 的概率；待训练推进至 $h=3$ 时，<code>[42, 7, 23]</code> 因完整匹配失败奖励归零，低于组内均值后自然在末位受到负优势抑制。
+        </p>
+        <p>
+          即便采用渐进前缀匹配，当组内 $G=8$ 条采样全部未命中、或全部命中同一粗前缀拿到相同满分时，组内方差依然为零（$\hat{A}_i = 0$）。为此，WeGR 并联了一项<strong>多正例有监督微调（Multi-Positive SFT, MSFT）</strong>正则，对会话内全部 $M_x$ 个真实交互商品在完整长度 $L$ 上求平均交叉熵：
+        </p>
+        <p>
+          $$\mathcal{L}_{\mathrm{MSFT}} = -\frac{1}{M_x}\sum_{j=1}^{M_x}\frac{1}{L}\sum_{t=1}^{L} \log \pi_\theta\!\left(y_t^{(j)} \mid x, \mathbf{y}_{\lt t}^{(j)}\right), \qquad \mathcal{L} = \mathcal{L}_{\mathrm{DHPO}} + \lambda_{\mathrm{MSFT}}\mathcal{L}_{\mathrm{MSFT}} \quad (\lambda_{\mathrm{MSFT}} = 0.5).$$
+        </p>
+        <p>
+          从消融结果（表 3）可以清楚看到两项信号的互补关系：在固定 CoCo-VAE 初始化的前提下，标准 GRPO 会把 Order HR@6 从 SFT 的 <code>41.03%</code> 拉低至 <code>39.10%</code>；单独加入动态前缀课程（w/o MSFT）回升至 <code>40.67%</code>，仍未追平 SFT；单独加入 MSFT（w/o DHCL）达到 <code>41.60%</code>，稳住了完整序列生成与多兴趣覆盖基线；两者结合后的完整 DHPO 进一步推高至 <code>42.17%</code>（Order MRR@6 达 <code>0.2878</code>），同时优于引入树状前缀边际优势的 <code>TPMA-GRPO</code>（<code>41.33%</code>）与依赖前缀提示的 <code>HCGRec</code>（<code>40.81%</code>）。
+        </p>
+
+        <h3>1.3 线上替代实验：用生成模型置换传统召回配额</h3>
+        <p>
+          WeGR 在微信电商搜索开展了为期六周（2026 年 6 月 22 日至 8 月 4 日）的受控线上 A/B 实验，设计了三档渐进替代配置，验证业务增益究竟来自“单纯把候选池做大”还是“生成候选本身质量更高”：
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>线上实验配置</th>
+                <th>其他召回通道配额调整</th>
+                <th class="num">订单量 (Order)</th>
+                <th class="num">CTR</th>
+                <th class="num">CVR</th>
+                <th class="num">粗排候选总量</th>
+                <th class="num">平均服务延迟</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>V1.0 (Additive)</td>
+                <td>保留全部原有通道候选（纯增量叠加）</td>
+                <td class="num"><strong>+1.579%</strong></td>
+                <td class="num"><strong>+1.108%</strong></td>
+                <td class="num"><strong>+0.520%</strong></td>
+                <td class="num">—</td>
+                <td class="num">不变</td>
+              </tr>
+              <tr>
+                <td>V1.1 (60% Removal)</td>
+                <td>削减其余召回通道 60% 候选</td>
+                <td class="num"><strong>+1.962%</strong></td>
+                <td class="num"><strong>+0.884%</strong></td>
+                <td class="num"><strong>+0.950%</strong></td>
+                <td class="num">—</td>
+                <td class="num">$-15.6\text{ ms}$</td>
+              </tr>
+              <tr>
+                <td><strong>V1.2 (80% Removal)</strong></td>
+                <td><strong>削减其余召回通道 80% 候选</strong></td>
+                <td class="num"><strong>+2.539%</strong></td>
+                <td class="num"><strong>+1.508%</strong></td>
+                <td class="num"><strong>+1.381%</strong></td>
+                <td class="num"><strong>$-38.10\%$</strong></td>
+                <td class="num"><strong>$-21.7\text{ ms}$</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note">数据整理自 WeGR 原论文 Table 4 与第 4.4 节（加粗指标满足 $p \lt 0.05$ 显著性）。“削减其余通道 80%”与“粗排候选降 38.10%”分母不同，后者计入了 WeGR 自身生成的候选并集。</p>
+        <p>
+          这一组结果很有说服力：随着其余通道候选被砍掉 60% 乃至 80%，订单量与转化率增幅非但没有衰减，反而单调上升至 <strong>+2.539%</strong> 与 <strong>+1.381%</strong>。这意味着传统多路召回合并进来的大量边缘候选实际上在粗排阶段构成了排序噪声；裁撤低质配额后，送入粗排打分的商品总数减少了 38.10%，直接换来线上整体 CPU 与 GPU 消耗分别下降 <strong>25.5%</strong> 和 <strong>26.1%</strong>，端到端检索延迟缩短 21.7 ms。此外，分层统计显示 WeGR 在回流新用户（UG5 订单 +9.855%）与流失新用户（UG6 CVR +7.382%）上增益最为显著，在低频长尾 Query（频次 0–3 订单 +3.24%，4–99 订单 +3.86%）和高频头部 Query（$\ge 1000$ 订单 +3.51%）两端均取得显著正向收益，并在电商直播搜索场景独立复现了 CoCo-VAE（Order HR@6 +7.81%）与 DHPO（Order HR@6 +3.48%）的跨分布泛化能力。
+        </p>
+
+        <h2>二、 WeSearch：面向十亿级图文搜索的模型中心化两阶段检索</h2>
+        <p>
+          当检索对象从结构化商品切换到微信公众号文章与图文帖子时，语料规模跃升至十亿（Billion-scale）量级，且每日持续涌入数以千万计的新发布内容。WeSearch 团队同样希望把原本分散的多路词法与稠密向量召回收敛到一个统一的神经网络模型中，仅并行保留一棵轻量级词法语法树（Syntax Tree）兜底精确短语匹配（图 3）。
+        </p>
+
+        <div class="article-figure">
+          <img src="../assets/figs/wechat-retrieval/wesearch-online-arch.png" alt="WeSearch Online Retrieval Architecture Comparison" class="paper-fig" />
+          <div class="fig-caption">
+            图 3（原论文 WeSearch Fig. 1）：微信搜一搜在线召回架构演进。（a）原有系统并行维护多路词法与稠密向量召回；（b）新架构以模型中心化的 WeSearch 作为主语义召回通道（同时覆盖存量十亿级语料与分钟级新发语料），仅保留一棵词法语法树做精确匹配补充。
+          </div>
+        </div>
+
+        <h3>2.1 为什么多主题图文搜索放弃了层次化 SID 自回归解码？</h3>
+        <p>
+          WeSearch 论文在引言和相关工作中直面了一个关键问题：既然层次化 SID 自回归生成在电商与推荐场景表现优异，能否直接照搬到十亿级公众号图文检索？论文指出了两条在长图文场景难以调和的矛盾：
+        </p>
+        <ol>
+          <li><strong>单一语义路径假设（Single-Path Assumption）失效</strong>：一件商品通常归属于明确的叶子类目，但一篇长图文往往横跨多个实体、话题与潜在检索意图（例如一篇个人半程马拉松赛记可能同时涵盖周期训练课表、雨天防滑跑鞋实测与赛后恢复饮食）。给整篇文档绑定唯一的静态层次化 SID，意味着强迫共享早期前缀的文档在所有潜在提问角度下都构成同质语义组，这在异构内容语料中很难成立。</li>
+          <li><strong>早期解码步的不可逆剪枝（Early-Stage Error Propagation）</strong>：自回归逐层解码要求顶层 Token 同时承担“紧凑语义概括”和“面向具体 Query 保高召回”两项职责。一旦某篇多主题文章的主要话题落在其他大类、导致其首层 SID 分支在解码第一步被淘汰，后续即便该文某一段落恰好精准回答了当前 Query，也再无机会被找回。</li>
+        </ol>
+        <p>
+          为了定量验证这一判断，团队在亿级规模的基础图文语料（Base Corpus）上将层次化 SID 生成检索器与原有线上基线及 WeSearch 做了受控对比（图 4 右）。实验结果显示，<strong>层次化 SID 生成在 Recall@10 到 Recall@1000 的所有截断位置上均全面落后于原有线上基线</strong>，而放弃逐层自回归解码、改用“选簇取并集 + 原子文档重排”的 WeSearch 则在全部指标上稳定超越线上基线。
+        </p>
+
+        <div class="article-figure">
+          <img src="../assets/figs/wechat-retrieval/wesearch-base-exp.png" alt="WeSearch Base Corpus Cluster Number and SID Comparison" class="paper-fig" />
+          <div class="fig-caption">
+            图 4（原论文 WeSearch Fig. 5）：亿级基础图文语料受控实验。（a）每条 Query 召回簇数量 $N$ 对候选文档规模与 Recall@300/1500 的影响，$N \approx 10{,}000$ 处出现明显的收益拐点；（b）层次化 SID 自回归生成（SID）、原有线上系统（Online）与 WeSearch 在不同截断 $K$ 下的召回率对比。
+          </div>
+        </div>
+
+        <h3>2.2 离线双路构建与在线三级漏斗：选簇、ADC 粗筛与特征感知 FFN</h3>
+        <p>
+          WeSearch 的核心设计思想是<strong>将“候选空间裁剪”与“细粒度相关性判别”彻底解耦</strong>（图 5）：聚类簇不再充当文档的唯一语义身份证，而仅仅作为在线缩小搜索范围的召回容器；只要目标文档所在的簇能够进入候选簇集合，所有入选文档都会被拉平取并集，在原子文档粒度上按各自内容与统计特征公平竞争。
+        </p>
+
+        <div class="article-figure">
+          <img src="../assets/figs/wechat-retrieval/wesearch-overview.png" alt="Overview of WeSearch two-stage retrieval architecture" class="paper-fig" />
+          <div class="fig-caption">
+            图 5（原论文 WeSearch Fig. 2）：WeSearch 两阶段模型中心化检索架构。左半部分通过簇中心匹配完成候选空间压缩（Candidate-Space Reduction）；右半部分在候选集上利用旋转矩阵与 OPQ 码本完成重构，拼接 Query 表征与分桶文档特征向量后送入两层残差 FFN 输出最终文档得分。
+          </div>
+        </div>
+
+        <p>
+          支撑这套在线流程的是离线构建并<strong>直接封装进模型 Checkpoint 作为可训练参数</strong>的四项索引产物（图 6 左）：
+        </p>
+        <ul>
+          <li><strong>两层 RQ-KMeans 负责决定“文档挂在哪个簇”</strong>：基于预训练双塔初始化的文档表征 $\mathbf{h}_d$，执行两层残差聚类（生产配置如 $2000 \times 1000$，最多产生 $M = 2\times 10^6$ 个细粒度簇），记录文档到簇的倒排映射 $\{\mathcal{D}_c\}$，并将两层残差码字直接相加作为完整簇中心向量 $\mathbf{e}_c = \mathbf{b}^{(1)}_{l_1} + \mathbf{b}^{(2)}_{l_2}$，汇总成簇参数矩阵 $\mathbf{E}_{\mathcal{C}} \in \mathbb{R}^{M\times D}$。注意，在线选簇时 Query 向量直接与全部完整簇中心 $\mathbf{e}_c$ 计算负 L2 距离 $s_c(q, c) = -\|\mathbf{h}_q - \mathbf{e}_c\|_2$ 并取 $\operatorname{TopN}$，而非先筛第一层再筛第二层——即便一级残差中心略偏，只要加上二级残差码字后离 Query 足够近，该簇依然能够入选。根据图 4(a) 的拐点分析，线上固定选取 $N = 10{,}000$ 个簇（占 200 万簇的 0.5%），将十亿级全库压缩至百万量级的查询专属候选集 $\mathcal{D}_q = \bigcup_{c\in\mathcal{C}_q} \mathcal{D}_c$。</li>
+          <li><strong>优化乘积量化（OPQ）负责决定“文档向量怎么常驻内存、怎么快速算距离”</strong>：要对 $\mathcal{D}_q$ 中的上百万篇文档逐一打分，十亿级语料的表征必须全量常驻内存。如果存 768 维 FP16 原始向量，单篇文档需 1,536 字节，十亿篇仅向量就超过 1.5 TB；如果直接用线性层降维到 32 维稠密向量（<code>Dense(32)</code>），论文表 1 显示 Recall@300 会从 <code>51.54%</code> 暴跌至 <code>33.07%</code>。WeSearch 因此采用 $\mathrm{OPQ}(m=64, K=256)$：先乘正交旋转矩阵 $\widetilde{\mathbf{h}}_d = \mathbf{R}\mathbf{h}_d$ 均衡各子空间方差，再切分为 64 段子向量，每段在容量为 256 的子空间码本 $\mathcal{B}_j = \{\mathbf{b}_{j,1},\dots,\mathbf{b}_{j,256}\}$ 中取最近邻下标 $z_d^{(j)} \in \{1,\dots,256\}$。这样每篇文档只需存储 64 个 1 字节整数编码 $\mathbf{z}_d = [z_d^{(1)}, \dots, z_d^{(64)}]$（仅 64 字节，体积压缩至 1/24），且旋转矩阵 $\mathbf{R}$ 与全部子码本 $\{\mathcal{B}_j\}$ 均作为模型参数随下游检索损失端到端微调。</li>
+        </ul>
+
+        <div class="article-figure">
+          <div class="article-figure-pair">
+            <img src="../assets/figs/wechat-retrieval/wesearch-offline-index.png" alt="WeSearch Offline Index Construction" class="paper-fig" />
+            <img src="../assets/figs/wechat-retrieval/wesearch-rolling-mount.png" alt="WeSearch Rolling Mounting of Fresh Documents" class="paper-fig" />
+          </div>
+          <div class="fig-caption">
+            图 6：左（原论文 WeSearch Fig. 3）为离线双路索引构建，分别产出聚类簇中心及倒排映射、OPQ 旋转矩阵及子空间码本；右（原论文 WeSearch Fig. 4）为新发文档的分钟级滚动挂载（Rolling Mounting），在不改动模型参数的前提下完成最近簇分配、固定码本量化与原子索引追加。
+          </div>
+        </div>
+
+        <p>
+          在第二阶段的文档级打分中，WeSearch 对同一串 64 字节 OPQ 编码 $\mathbf{z}_d$ 做了两次职责分明的复用，构成从轻到重的两级精筛（对应原论文 Algorithm 1）：
+        </p>
+        <ol>
+          <li>
+            <strong>ADC 查表粗筛（$\mathcal{D}_q \to \mathcal{D}_q^P$）</strong>：百万候选若逐篇还原向量再做浮点乘法依然太慢。在线收到 Query 后，先计算旋转后的 $\widetilde{\mathbf{h}}_q = \mathbf{R}\mathbf{h}_q$ 并同样切成 64 段，一次性预计算出当前 Query 专属的 $64 \times 256$ 距离查找表（Lookup Table, LUT）：
+            $$\operatorname{LUT}_j[k] = \left\|\widetilde{\mathbf{h}}_q^{(j)} - \mathbf{b}_{j,k}\right\|_2^2, \qquad j=1,\dots,64,\; k=1,\dots,256.$$
+            此后对 $\mathcal{D}_q$ 中的任意候选文档 $d$，无需任何浮点乘法，仅需按其编码 $\mathbf{z}_d$ 做 64 次表查找与标量加法即可得到近似平方 L2 距离 $\widehat{\delta}(q, d) = \sum_{j=1}^{64} \operatorname{LUT}_j\![z_d^{(j)}]$（由于开平方单调不改序，按 $-\widehat{\delta}$ 排序与 $-\|\widetilde{\mathbf{h}}_q - \widehat{\mathbf{h}}_d\|_2$ 严格等价），由此极低成本地截取出前 $P$ 篇高潜文档 $\mathcal{D}_q^P$。
+          </li>
+          <li>
+            <strong>特征感知的轻量 FFN 重排（$\mathcal{D}_q^P \to \mathcal{D}_{@K}^\prec$）</strong>：纯语义距离无法区分“两年前的泛泛综述”与“近期发布、完读率极高的深度实测”。对进入 $\mathcal{D}_q^P$ 的前 $P$ 篇文档，系统再次利用同一串编码 $\mathbf{z}_d$ 从原始子码本中查出码字拼接还原为近似文档向量 $\widehat{\mathbf{h}}_d = [\mathbf{b}_{1, z_d^{(1)}}; \dots; \mathbf{b}_{64, z_d^{(64)}}]$，同时将文档本身的质量评级、历史点击与深度消费统计、发布时效等文档侧结构化特征分桶查表拼接为特征嵌入 $\mathbf{e}_f$，一并送入两层带残差与 LayerNorm 的轻量 FFN 计算最终检索得分：
+            $$s_d(q, d, \mathbf{e}_f) = \mathrm{FFN}\!\left(\big[\,\widetilde{\mathbf{h}}_q;\; \widehat{\mathbf{h}}_d;\; \mathbf{e}_f\,\big]\right).$$
+          </li>
+        </ol>
+
+        <h3>2.3 联合损失、多源难负例挖掘与双时间尺度更新</h3>
+        <p>
+          之所以称之为 Model-Centric，是因为选簇和文档重排共享同一个 Transformer Query 编码器 $f_\theta$，且簇中心 $\mathbf{E}_{\mathcal{C}}$、OPQ 旋转矩阵 $\mathbf{R}$、子空间码本 $\{\mathcal{B}_j\}$、分桶特征表与 FFN 全部在同一套联合目标下端到端训练：
+        </p>
+        <p>
+          $$\mathcal{L} = \lambda_c \mathcal{L}_{\mathrm{cluster}} + \lambda_r \mathcal{L}_{\mathrm{rank}} + \lambda_p \mathcal{L}_{\mathrm{pair}},$$
+        </p>
+        <p>
+          其中 $\mathcal{L}_{\mathrm{cluster}}$ 是在全体簇中心上计算的负 L2 距离 Softmax 交叉熵，保证目标文档所在簇 $c^*$ 不掉出 $\operatorname{TopN}$；$\mathcal{L}_{\mathrm{rank}}$ 是在粗筛候选集 $\mathcal{D}_q^P$ 上计算的列表级 Softmax 交叉熵（训练时通过 Teacher Forcing 强制保底正例 $d^* \in \mathcal{D}_q^P$，确保排序器始终有监督信号）；$\mathcal{L}_{\mathrm{pair}} = \sum_{d^+\in\mathcal{P}_q}\sum_{d^-\in\mathcal{N}_q} \max(0,\, \gamma - s_d(q, d^+, \mathbf{e}_f) + s_d(q, d^-, \mathbf{e}_f))$ 则拉开不同相关等级与消费质量文档之间的相对分差。
+        </p>
+        <p>
+          在样本构造上，正例集 $\mathcal{P}_q$ 融合了人工/教师模型高相关标注、满意会话结果以及长停留与有效点击等深度阅读信号；负例集 $\mathcal{N}_q$ 则专门针对“主题擦边但未解答具体诉求”的干扰项挖掘三类难负例：同 Query 下低相关档位文档、结合曝光位置上下文判定的弱点击反馈文档（避免将未曝光结果误判为负例），以及被检索系统高分召回但经人工或教师模型判定不达标的检索难负例。在十亿级扩充语料（Expanded Corpus）上的消融（表 2）验证了这两步的幅度：仅靠两阶段语义骨架，WeSearch 在相关性测试集 <code>Relevance-1</code> 上的 Recall@100 已从线上基线的 <code>0.3621</code> 提升至 <code>0.4072</code>；加入文档侧结构化特征后，长停留集（<code>Long Dwell</code>）Recall@100 从 <code>0.4323</code> 跃升至 <code>0.4961</code>；再叠加多源正负例挖掘后，<code>Long Dwell</code> 与 <code>Effective Click</code> 进一步提升至 <strong>0.5505</strong> 与 <strong>0.5481</strong>。
+        </p>
+        <p>
+          针对内容搜索严苛的时效性要求，WeSearch 将新文档入库与模型演化拆成了两个解耦的时间尺度：
+        </p>
+        <ul>
+          <li><strong>分钟级滚动挂载（Rolling Mounting，图 6 右）</strong>：得益于簇仅作候选容器而非全局紧耦合生成树，五分钟前刚发布的公众号文章只需经当前编码器算出 $\mathbf{h}_{\mathrm{new}}$，就近挂入现有簇 $c_{\mathrm{new}} = \arg\min_c \|\mathbf{h}_{\mathrm{new}} - \mathbf{e}_c\|_2$，再用固定 OPQ 码本量化出 64 字节编码原子追加到倒排列表 $\mathcal{D}_{c_{\mathrm{new}}}$ 中，即可在分钟级内被检索到，全程无需重训模型或重建全局图索引。</li>
+          <li><strong>周级/天级滚动训练与原子刷新（Periodic Atomic Refresh）</strong>：后台持续将最新交互与历史高质量样本池混合，从上一版检查点增量续训以适应新热点并防遗忘。相比旧版双塔链路按月刷新的漫长周期，WeSearch 支持按周（需要时可按天）重算簇分配与 OPQ 编码，将新版模型参数与配套索引作为单一原子版本同步切流上线。</li>
+        </ul>
+        <p>
+          配合按簇分片的设备本地编码驻留（分布式训练时仅广播轻量的 Query 状态，将通信与本地编码打分重叠）以及线上基于 vLLM 的编码加速与紧凑零拷贝进程间通信，WeSearch 在“十亿级存量 + 千万级新发语料”配置下完成了为期一个月的<strong>全流量线上 A/B 实验</strong>：大盘 CTR 显著提升 <strong>+0.68%</strong>，结果页人均停留时长提升 <strong>+0.71%</strong>，核心业务指标<strong>人均公众号文章点击量显著增长 +2.27%</strong>（长尾长 Query 流量一周实验 CTR +1.10%）；与此同时，整体召回资源成本大幅削减 <strong>41%</strong>，图文检索延迟降低 <strong>19 ms</strong>。目前该架构已在微信搜一搜全量上线，承载 100% 生产流量。值得一提的是，论文表 3 的教师评估还证实了保留单路词法语法树的必要性：纯 WeSearch 将满意结果密度从线上基线的 <code>0.1732</code> 提升至 <code>0.1871</code>，并联一棵词法语法树补充精确专名与字面短语后，满意结果密度进一步升至 <strong>0.2088</strong>。
+        </p>
+
+        <h2>三、 横向对比与方法论讨论</h2>
+        <p>
+          把 WeGR 与 WeSearch 放在同一坐标系下审视，两者表面上都利用残差或乘积量化把连续向量变成了离散整数，但在线推理时系统赋予这些整数的职责完全不同。下表从七个工程维度归纳了两条路线的核心差异：
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>对比维度</th>
+                <th>WeGR（微信电商与直播搜索）</th>
+                <th>WeSearch（微信搜一搜十亿级图文搜索）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>检索对象特性</strong></td>
+                <td>结构化商品，核心类目语义集中，强依赖用户个人历史序列消歧</td>
+                <td>十亿级多模态长图文，单篇常跨多话题/多意图，分钟级高频新发</td>
+              </tr>
+              <tr>
+                <td><strong>离散编码形态</strong></td>
+                <td>CoCo-VAE 学习的三位层次化 SID $(16384, 128, 128)$</td>
+                <td>两层 RQ-KMeans 簇 ID $(2000\times 1000)$ + 64 字节 $\mathrm{OPQ}(64, 256)$ 编码</td>
+              </tr>
+              <tr>
+                <td><strong>在线拿离散编码做什么？</strong></td>
+                <td>作为 GPT-2 Small 自回归解码器的<strong>预测输出目标</strong>（逐位生成概率）</td>
+                <td>簇 ID 用于圈定百万候选集；同一串 OPQ 编码<strong>先查 LUT 算 ADC 粗筛距离，再查子码本还原向量送入 FFN</strong></td>
+              </tr>
+              <tr>
+                <td><strong>最主要的漏召回风险点</strong></td>
+                <td>解码第一步粗前缀（$L_1$）被束搜索提前剪枝，整棵子树出局</td>
+                <td>目标文档所在簇未进前 $N=10{,}000$，或文档在 ADC 粗筛未进前 $P$</td>
+              </tr>
+              <tr>
+                <td><strong>用户行为信号怎么注入？</strong></td>
+                <td>① 量化前 Q2I/I2I 连续对比对齐；② 点击/下单直接构造 DHPO 渐进前缀结果奖励与 MSFT 多正例监督</td>
+                <td>① 结合人工/教师标注、满意会话与曝光上下文挖掘正例与三类难负例；② 文档级点击与消费统计分桶作为 FFN 结构化特征 $\mathbf{e}_f$</td>
+              </tr>
+              <tr>
+                <td><strong>新内容入库与模型更新</strong></td>
+                <td>模型按天依次执行增量 SFT 与 RL 更新</td>
+                <td>新文章固定簇与码本<strong>分钟级滚动挂载</strong>；模型与全局索引按周（最快按天）原子配套刷新</td>
+              </tr>
+              <tr>
+                <td><strong>线上多路整合效果</strong></td>
+                <td>砍掉其余通道 80% 候选，粗排量 $-38.10\%$，订单 $+2.539\%$，CPU/GPU $-25.5\%/-26.1\%$，延迟 $-21.7\text{ ms}$</td>
+                <td>收敛为主语义通道 + 1 棵词法语法树（100% 全量流量），CTR $+0.68\%$，人均文章点击 $+2.27\%$，资源成本 $-41\%$，延迟 $-19\text{ ms}$</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>
+          结合两篇论文的实验设计与消融细节，可以提炼出三点对后续生成式检索与神经索引系统设计颇具参考价值的判断：
+        </p>
+        <p>
+          <strong>第一，是否采用自回归 SID 生成，取决于文档语义拓扑是否满足“单路径可压缩性”以及个性化上下文的耦合深度。</strong> 自回归生成式检索真正的优势在于，解码器每生成一位 SID Token，都可以通过交叉或自注意力深度融合当前 Query 与长用户行为序列，非常适合候选规模在百万至千万级、实体语义边界清晰且强个性化的电商或推荐场景。相反，面对十亿级开放域长图文，单篇文档天然承载多条局部信息线索，且新内容分钟级涌入；此时强行把整篇文档压成唯一一条三四层的树路径，会让顶层分类节点承受过大的召回损失风险。WeSearch 退一步，只用无树剪枝的两层合成簇中心做宽口径粗圈定（$N=10{,}000$），再把精细判别留给 64 子空间 OPQ 与特征感知 FFN，本质上是用“内存常驻的紧凑参数化打分”规避了层次化解码的早期剪枝瓶颈。
+        </p>
+        <p>
+          <strong>第二，生成式检索的强化学习后训练，核心矛盾是“前缀信用分配”与“全库探索下的奖励可靠性”。</strong> WeGR 的消融数据清晰地展示了两条教训：一方面，把序列级奖励不加区分地广播到所有位（如未对齐视界的前缀奖励或离线 DPO）会引入严重的梯度冲突与后缀噪声，DHPO 将策略损失掩码 $1..h$ 与前缀考核长度 $h$ 严格绑定，再辅以 MSFT 兜底零方差采样组，提供了一套非常干净的无奖励模型基线；另一方面，<code>GRPO-Ranker</code> 输给 DHPO 提醒我们，直接拿线上精排模型给生成式检索的全库采样打稠密分并不可靠——精排模型在未充分曝光的长尾商品上存在分布外估计噪声，而 GRPO 的组内标准差归一化恰好会把同质候选间的微小噪声放大成显著的相对优势。
+        </p>
+        <p>
+          <strong>第三，统一神经检索的线上真实收益，往往来自“敢于裁撤传统级联通道的冗余候选”，而非仅仅多加一路召回。</strong> 无论是 WeGR 从 V1.0（纯增量叠加，订单 +1.579%）推进到 V1.2（砍掉其余通道 80% 候选，订单反而升至 +2.539%、粗排打分量降 38.10%），还是 WeSearch 用单一模型加一棵词法树替代多路并行检索省下 41% 资源，都印证了同一个工程事实：传统多路召回靠堆叠通道凑高召回率时，也向粗排倾倒了大量语义擦边但低转化的干扰项。当召回模型本身通过强化学习对齐了转化价值（WeGR），或在召回末端内嵌了融合质量与消费统计特征的非线性排序器（WeSearch 的 Stage-II FFN），召回层实际上提前完成了相当一部分粗排的筛选职责，从而能够同时拿到业务指标上涨与链路算力下降的双重收益。
+        </p>
+        <p>
+          最后留一个值得在后续实验中细究的诊断视角：两套系统虽然形态各异，但都存在各自的分段淘汰漏斗。如果对线上漏召回的真实正样本做一次按出局位置的归因统计——在 WeGR 中拆解究竟有多少目标商品在 $L_1$ 首位解码时就已经掉出 Beam，又有多少是在 $L_2 \to L_3$ 细化时输给了同簇竞品；在 WeSearch 中分别统计目标文章掉出前 $10{,}000$ 个簇、在 ADC 查表粗筛掉出前 $P$、以及进入 FFN 后未能排进前 $K$ 的比例——将能更直接地定位两类离散化检索架构在各自规模边界下的真实容量瓶颈。
+        </p>
+
+        <h2>参考论文</h2>
+        <ol>
+          <li>Jiajun Han, Guoxin Ma, Felix, Liangsheng Xu, Ruiqi Yu, et al. <em>WeGR: Towards Unified Generative Retrieval via Behavior-aware Tokenization and Preference Alignment</em>. arXiv:2610.16979, October 2026. (<a href="https://arxiv.org/abs/2610.16979" target="_blank" rel="noopener">arXiv</a> / <a href="https://arxiv.org/pdf/2610.16979" target="_blank" rel="noopener">PDF</a>)</li>
+          <li>Kepu Zhang, Yuzhe Cai, Yue Shu, Dawei Chen, Jinhai Zhu, et al. (WeChat Search Group, Tencent Inc.). <em>WeSearch: A Unified Model-Centric Retrieval Framework for WeChat Search</em>. arXiv:2611.00530, October 2026. (<a href="https://arxiv.org/abs/2611.00530" target="_blank" rel="noopener">arXiv</a> / <a href="https://arxiv.org/pdf/2611.00530" target="_blank" rel="noopener">PDF</a>)</li>
+        </ol>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="../blog.html"><span class="lang-en">← All notes</span><span class="lang-zh">← 全部笔记</span></a></span>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+</body>
+</html>
