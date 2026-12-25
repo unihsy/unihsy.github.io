@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>从静态人工规则到自演进评判体系：电商搜索相关性中的 Agentic Rubric 与先后验融合 Reward Model · Shihao Yang</title>
+  <meta name="description" content="探讨电商搜索相关性如何突破静态四档人工标注的先后验错位与同档分数饱和瓶颈：从固定分类骨架与共买行为动态意图簇路由、会话去噪净效用残差、四象限对比归因与结构化 Rubric 编译，到融合先后验信号的连续相关性 Reward Model 与快慢双闭环部署。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="../styles.css?v=6" />
+  <script src="../site.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../index.html" class="site-brand">
+        Shihao Yang <span class="brand-cn">杨世豪</span>
+      </a>
+      <nav class="nav-bar">
+        <a href="../index.html"><span class="lang-en">about</span><span class="lang-zh">主页</span></a>
+        <a href="../publications.html"><span class="lang-en">publications</span><span class="lang-zh">论文</span></a>
+        <a href="../projects.html"><span class="lang-en">projects</span><span class="lang-zh">项目</span></a>
+        <a href="../blog.html" class="active"><span class="lang-en">notes</span><span class="lang-zh">笔记</span></a>
+        <div class="nav-tools">
+          <button type="button" class="tool-btn" id="langBtn">中文</button>
+          <button type="button" class="tool-btn" id="themeBtn">Dark</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <article>
+      <div class="article-header">
+        <a href="../blog.html" class="article-back"><span class="lang-en">← Back to notes</span><span class="lang-zh">← 返回笔记列表</span></a>
+        <h1 class="article-title">从静态人工规则到自演进评判体系：电商搜索相关性中的 Agentic Rubric 与先后验融合 Reward Model</h1>
+        <div class="article-byline">December 25, 2026 · Shihao Yang · Search Relevance, Agentic Evaluation &amp; Reward Modeling</div>
+      </div>
+
+      <div class="article-content">
+        <p>
+          在电商搜索系统中，相关性一直扮演着守门员的角色：召回与精排负责把用户可能偏爱、容易成交的商品推上前排，而相关性负责卡住体验底线，确保展现出来的商品确实是用户正在找的东西。
+        </p>
+        <p>
+          过去很多年，工业界做搜索相关性有一套非常成熟的固定范式：先由运营和业务专家编写一本厚厚的人工标注规则手册，交由标注团队对搜索词和商品打上 1 到 4 档的离散标签（不相关、弱相关、基本相关、完全相关），算法团队再训练大模型或轻量级双塔、交叉编码器去拟合这套人工标签。
+        </p>
+        <p>
+          这套单向开环范式在字面语义匹配阶段运转良好，但在真实的电商交易闭环和大模型强化学习时代，渐渐暴露出三个非常棘手的结构性断层：
+        </p>
+        <ol>
+          <li>
+            <strong>人工制定的静态先验规则，经常与买家的真实使用体验严重脱节。</strong>
+            举一个很典型的日常购物例子：大学生在搜索框输入宿舍静音破壁机。按照传统粗粒度标注手册，只要商品叶子类目属于破壁机，且标题或详情页带有静音、轻音字样，标注员就会打上 4 档满分。结果某款额定功率 1200W 的家用大破壁机拿到最高相关性分排在第一，学生买回寝室一插电直接触发 800W 限电跳闸，退货率高达 45%。反过来，另一款功率 300W、带物理隔音罩的迷你柔音豆浆料理杯，明明精准契合宿舍打热饮的核心诉求，却因为后台挂载的类目名叫料理杯而非破壁机，被死板的类目字面规则判为 2 档弱相关直接拦截。
+          </li>
+          <li>
+            <strong>离散的四档输出严重饱和，无法给下游强化学习提供有效梯度。</strong>
+            如今搜索链路里的查询改写模型、生成式召回模型都在向强化学习后训练（如 GRPO、Online DPO）演进。传统四档相关性分类器在面对同一档位内部的几十款商品时，预测概率往往全部扎堆在 0.98 到 0.99 之间。一旦强化学习在组内采样出的多个候选全部落在 4 档，算出来的组内相对优势 $A_{1:G}$ 几乎全等于零，策略优化便失去了组内区分信号。
+          </li>
+          <li>
+            <strong>规则维护严重滞后，上万个叶子类目靠人工打补丁难以为继。</strong>
+            综合电商平台拥有上万个叶子类目，新兴消费场景与热词每天都在涌现。靠人工排查线上异常、修改标注手册、重新培训外包团队、再攒数据重训模型，一个迭代周期动辄数月，而且后打的局部规则补丁极易与存量大类规则互相冲突。
+          </li>
+        </ol>
+        <p>
+          要打破这三个瓶颈，核心思路在于将单向开环的静态标注手册升级为数据驱动的自演进闭环：<strong>利用因果去偏后的点击、成交、退货等真实交易反馈自动定位存量规则盲区，由智能体（Agent）把隐性用户偏好提炼成可读、可审计的结构化评分量表（Rubric），进而训练一个同时融合先验语义底线与后验真实体验的相关性奖励模型（Reward Model）。</strong>
+        </p>
+
+        <div class="article-figure">
+          <img src="../assets/figs/care-rubric-rm/care-overview.png" alt="CARE: Causal-Agentic Rubric Evolution & Prior-Posterior Reward Modeling" class="paper-fig" />
+          <div class="fig-caption">
+            图 1：传统静态人工 Rubric 开环范式（左）与因果归因驱动的自演进标准及先后验融合奖励模型架构 CARE（右）对比。Stage A 剥离位置与价格混杂提取净体验残差并定位错位簇；Stage B 将正负偏好归纳为结构化 Rubric 经自动冲突回测门禁入库；Stage C 通过快闭环上下文热插拔与慢闭环分层偏好学习输出连续奖励谱。
+          </div>
+        </div>
+
+        <p>
+          下文沿着图 1 所示的数据与建模脉络，从底层意图粒度划分出发，逐步拆解行为去噪、对比归因、结构化 Rubric 编译以及先后验融合 Reward Model 的具体设计方法。
+        </p>
+
+        <h2>一、 地基问题：评分标准（Rubric）到底该建在什么粒度上？</h2>
+        <p>
+          在让大模型自动生成评分标准之前，首先要回答一个决定系统成败的架构问题：<strong>一份 Rubric 到底对应什么粒度？是每一条原始搜索词单独配一份，还是每个商品类目配一份？</strong>
+        </p>
+        <p>
+          这两种极端粒度在实际搜索系统里都会碰壁：
+        </p>
+        <ul>
+          <li>
+            <strong>为什么不能按每一条原始搜索词（Query 级）单独建标准？</strong>
+            电商搜索流量服从极端的幂律长尾分布，超过七成请求都是千奇百怪的口语长尾词（例如大一八人间打豆浆不吵室友的机器）。单看这一条搜索词，一个月可能只有几次曝光，根本凑不够统计显著的成交与退货样本，硬在单条词上归纳规则只会对偶然噪声严重过拟合。同时，同义表达之间（如宿舍静音破壁机与寝室低噪破壁机）如果各自独立生成规则，很容易出现功率阈值不一致、同一件商品换个同义词打分剧烈跳变的问题。
+          </li>
+          <li>
+            <strong>为什么也不能只靠传统的固定意图分类模型？</strong>
+            在通用搜索系统中，常见做法是提前定义一套固定的意图分类体系，训练有监督分类模型，输入搜索词直接输出各个意图类别的概率。电商搜索底层确实也有这一层基础建设（即查询解析中的叶子类目预测与宏观需求分类）。但对于编写精细的评分量表而言，停留在叶子类目这一层仍然太粗：同样是破壁机这一个叶子类目，底下至少藏着三拨标准截然相反的买家——搜宿舍破壁机的人要求功率不高于 800W 防跳闸；搜早餐店商用破壁机的人恰恰要求功率高于 1500W 且大容量；搜宝宝辅食破壁机的人则重点卡高硼硅玻璃或 316 不锈钢安全材质。把它们塞进同一份类目规则必然互相打架。更重要的是，如果把所有细分场景都焊死在分类模型的固定 Softmax 输出头里，每当线上冒出新的消费场景词，分类器没有对应类别维度，就必须重标数据、改输出头重训意图模型，自演进闭环便无从谈起。
+          </li>
+        </ul>
+
+        <h3>固定分类骨架 + 类目内动态意图簇 + 向量检索兜底</h3>
+        <p>
+          兼顾统计稳健性与新场景扩展性的落地方式，是采用<strong>上层固定分类锁大类、下层共买行为聚类建簇、推理时向量检索带阈值兜底</strong>的三层路由组装架构（如图 2 所示）：
+        </p>
+
+        <div class="article-figure">
+          <svg viewBox="0 0 880 250" width="100%" style="display:block;background:#ffffff;border:1px solid var(--border);border-radius:5px;padding:10px;" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569" />
+              </marker>
+            </defs>
+            <!-- Node 1: Query -->
+            <rect x="16" y="88" width="128" height="64" rx="7" fill="#F8FAFC" stroke="#64748B" stroke-width="1.5"/>
+            <text x="80" y="115" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#1E293B">输入搜索词 Query</text>
+            <text x="80" y="135" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#64748B">如：寝室低音豆浆杯 九阳</text>
+
+            <line x1="144" y1="120" x2="174" y2="120" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)"/>
+
+            <!-- Node 2: Layer 1 Supervised Classifier -->
+            <rect x="178" y="68" width="196" height="104" rx="8" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
+            <text x="276" y="94" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#1E3A8A">第一层：有监督固定分类骨架</text>
+            <text x="276" y="116" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.2" fill="#334155">1. 叶子类目概率 P(Cat | q)</text>
+            <text x="276" y="134" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.2" fill="#334155">2. 宏观需求形态 P(Type | q)</text>
+            <text x="276" y="155" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" font-weight="600" fill="#2563EB">锁定大类与主配件通用红线 L1</text>
+
+            <line x1="374" y1="120" x2="404" y2="120" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)"/>
+
+            <!-- Node 3: Layer 2 Dense Vector Routing -->
+            <rect x="408" y="34" width="224" height="172" rx="8" fill="#FFFDFB" stroke="#D97706" stroke-width="1.5" stroke-dasharray="5,3"/>
+            <text x="520" y="58" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#92400E">第二层：类目内意图簇向量检索</text>
+            <rect x="424" y="72" width="192" height="52" rx="6" fill="#ECFDF5" stroke="#10B981" stroke-width="1.3"/>
+            <text x="520" y="93" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.2" font-weight="700" fill="#065F46">sim ≥ τ：命中细分场景簇 L2</text>
+            <text x="520" y="111" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#047857">破壁机 :: 宿舍限电静音簇 Rubric</text>
+
+            <rect x="424" y="138" width="192" height="52" rx="6" fill="#F1F5F9" stroke="#94A3B8" stroke-width="1.3"/>
+            <text x="520" y="159" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.2" font-weight="700" fill="#334155">sim &lt; τ：自动回退默认簇</text>
+            <text x="520" y="177" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.5" fill="#475569">破壁机 :: 叶子类目通用默认 Rubric</text>
+
+            <line x1="632" y1="98" x2="668" y2="112" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+            <line x1="632" y1="164" x2="668" y2="132" stroke="#475569" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <!-- Node 4: Layer 3 Slot Binding -->
+            <rect x="672" y="68" width="192" height="104" rx="8" fill="#F5F3FF" stroke="#6366F1" stroke-width="1.5"/>
+            <text x="768" y="94" text-anchor="middle" font-family="Inter, sans-serif" font-size="12.5" font-weight="700" fill="#3730A3">第三层：显式槽位动态组装</text>
+            <text x="768" y="116" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#334155">合并 L1 红线 + L2 场景细则</text>
+            <text x="768" y="134" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#334155">+ L3 词面槽位 (品牌=九阳)</text>
+            <text x="768" y="155" text-anchor="middle" font-family="Inter, sans-serif" font-size="10.8" font-weight="700" fill="#4338CA">产出生效量表 R(q) 送入 RM</text>
+          </svg>
+          <div class="fig-caption">
+            图 2：三层 Rubric 粒度划分与在线组装流程。宏观层用有监督分类器保证类目路由稳健；中观层通过共买行为聚类建簇并用向量近邻检索支持新场景零重训接入；微观层绑定当前搜索词携带的品牌、型号、颜色等硬约束槽位。
+          </div>
+        </div>
+
+        <ol>
+          <li><strong>第一层（有监督固定分类骨架）</strong>：保留成熟的有监督模型，输入搜索词输出所属叶子类目概率分布与宏观需求类型（如买整机还是买配件），负责锁死上位大类方向与通用红线（L1）。</li>
+          <li><strong>第二层（类目内共买行为动态建簇）</strong>：在同一个叶子类目内部，结合<strong>搜索词文本表征与高满意共买商品二部图</strong>做无监督层次聚类。底层逻辑很朴素：如果两条字面措辞不同的长尾词，用户最终下单且未退货的商品集合高度重叠，它们在交易意义上就对应同一个细分购买意图。聚类自动长出的每个细分意图簇（L2）都能汇集起数万次曝光日志，彻底摆脱单条长尾词的数据稀疏问题。</li>
+          <li><strong>第三层（向量检索兜底与词面槽位绑定）</strong>：新搜索词先经类目分类器定位到破壁机大类，再在该类目挂载的几十个细分意图簇里做向量余弦相似度匹配。若最高相似度大于等于阈值 $\tau$，则命中对应细分场景 Rubric；若只是搜九阳破壁机这类无特殊场景修饰的普通大词，相似度低于 $\tau$，系统便稳妥回退到破壁机叶子类目的默认通用 Rubric，最后填入当前搜索词显式指定的品牌或颜色槽位（L3）。每当 Agent 发现新兴场景簇时，只需将新簇中心与新 Rubric 写入向量库，无需重训任何前置分类器即可热插拔生效。</li>
+        </ol>
+
+        <h2>二、 从高噪声、稀疏的用户行为序列中提取真实偏好</h2>
+        <p>
+          确定了以细分意图簇作为聚合单元后，下一步是从混杂着大量干扰的线上日志里洗出用户的真实满意信号。如果简单按单次曝光点没点击来统计偏好，数据里到处都是误导：排在首位的商品天然享有多倍点击率；标价 9.9 元包邮的破壁机杯盖配件配上整机大图，骗点击能力甚至超过三百元的正品主机。因此，行为挖掘需要做好两件事：<strong>拉长观察视野看完整搜索会话，以及用因果残差剥离商业混杂因素。</strong>
+        </p>
+
+        <h3>2.1 串联完整搜索会话（Session），重点捕捉负向受挫与退货真值</h3>
+        <p>
+          不再孤立统计单条曝光记录，而是将同一用户在单次购物任务中的连续交互串成会话序列：
+        </p>
+        <p>
+          $$\tau_u = \Big\{\big(q_1, \{d_{1,k}, \text{pos}_{1,k}, a_{1,k}\}_{k=1}^K\big) \xrightarrow{\text{改写 } \Delta t} \big(q_2, \{d_{2,k}, \text{pos}_{2,k}, a_{2,k}\}_{k=1}^K\big)\Big\}.$$
+        </p>
+        <p>
+          在这里，两类高信噪比负反馈尤为关键：其一是<strong>短停留秒退伴随换词改写</strong>——用户点进详情页不足 3 秒即退回，并紧接着把搜索词从宿舍破壁机改写为宿舍破壁机 300W 小功率，不仅明确否定了刚才点击的商品，改写新增的修饰词还直接把隐性约束显式化了；其二是电商独有的终极后验信号——<strong>因功能、规格或描述不符发起的错买退货与首评吐槽</strong>，能够精准识破那些字面高度匹配却在实际使用场景中踩雷的假高分商品。
+        </p>
+
+        <h3>2.2 剥离位置与价格混杂，计算净体验效用残差</h3>
+        <p>
+          为了区分一款商品卖得好到底是因为真的契合搜索意图，还是仅仅占了排第一、价格便宜的光，我们在同一叶子类目内控制混杂特征向量 $Z = (\text{曝光位置}, \text{价格带分位}, \text{历史基础销量}, \text{用户消费分层})$，先用双重机器学习（DML）或同层分桶基线预估出该外部条件下原本应有的期望行为率 $\hat{\mu}(Z) = \mathbb{E}[Y \mid Z]$，再用观测行为减去期望基线，提取<strong>相关性净体验效用残差</strong> $\tilde{u}(q, d)$：
+        </p>
+        <p>
+          $$\tilde{u}(q, d) = w_{\text{pay}}\big(y_{\text{keep}} - \hat{\mu}_{\text{pay}}(Z)\big) + w_{\text{sat}}\big(y_{\text{sat}} - \hat{\mu}_{\text{sat}}(Z)\big) - w_{\text{ret}}\big(y_{\text{ret}} - \hat{\mu}_{\text{ret}}(Z)\big) - w_{\text{bounce}} y_{\text{bounce}}.$$
+        </p>
+        <p>
+          公式各项的物理含义非常直观：$y_{\text{keep}} - \hat{\mu}_{\text{pay}}(Z)$ 度量<strong>完结成交且未退货</strong>的真实转化率超出同位置、同价位基准的净增益；$y_{\text{sat}} - \hat{\mu}_{\text{sat}}(Z)$ 度量深度停留浏览与加购收藏的正向超额表现；后两项则对错买退货率显著高于同品类均值以及高频点入秒退的商品施加惩罚。经过这一步去偏残差化，每个意图簇底下哪些商品真正解决了用户痛点（$\tilde{u} \gg 0$）、哪些商品属于表象相关实则踩雷（$\tilde{u} \ll 0$），便一目了然。
+        </p>
+
+        <h2>三、 大模型对比归纳判定依据，并守住相关性与精排的职责边界</h2>
+        <p>
+          拿到每个意图簇下干净的正负体验商品集合后，如果直接把商品列表塞给大模型让它总结相关性规则，往往会出现两类问题：要么写出空泛无物的套话（如商品应满足用户核心需求），要么越界把商业排序特征写进相关性标准（如价格低于 150 元且包邮的判为高相关）。要让大模型归纳出工程上真正可用的判定依据，需要三步精细控制：
+        </p>
+        <ol>
+          <li>
+            <strong>先按五大电商需求形态定宽严基调</strong>：不同搜索诉求对类目跨界的容忍度截然不同。精确型号与配件寻购型（如特定手机型号镜头膜）采取零容忍硬匹配，差一代型号即判不相关；场景与人群强约束型（如宿舍静音破壁机、孕妇可用保湿面霜）重点卡住场景推导出的物理或成分安全红线，同时允许功能等价的邻近类目豁免；痛点功效解决型（如卫生间地漏反味）以能否实质解决问题为准而不锁死单一叶子类目；风格浏览型与开放礼赠型则按软属性满足比例梯度分档。
+          </li>
+          <li>
+            <strong>先后验冲突四象限对比归纳法</strong>：人类专家修订规则最高效的切入点，是专门审视老规则判错的反常案例。我们将意图簇内的商品按旧标准先验档位与后验净体验效用 $\tilde{u}$ 划分为四个象限，重点提取两组冲突对比样本包喂给大模型做归因：
+            <ul>
+              <li><strong>高先验分但高退货组 vs 高先验分且高净成交组</strong>：对比两组商品的结构化参数表（SPU 规格、功率、成分、主图文字）与退货评论关键词，大模型能迅速定位旧规则漏掉的硬性限制（例如两组虽都标注静音，但高退货组功率全部超过 800W 引发寝室跳闸），从而归纳出<strong>降档或否决依据</strong>；</li>
+              <li><strong>低先验分但高净成交零退货组 vs 真不相关组</strong>：对比发现迷你豆浆杯与柔音料理杯虽类目名不同，却具备同等加热搅打功能且自带小功率隔音优势，从而归纳出<strong>功能等价跨类目豁免依据</strong>。</li>
+            </ul>
+          </li>
+          <li>
+            <strong>相关性纯度过滤（严防越界抢精排的活）</strong>：相关性只负责回答商品在客观属性与功能上能否满足搜索意图，而性价比高低、销量大小、物流快慢属于后续精排 CTR/CVR 模型的职责。因此在归纳链路末端必须设置一道属性归属过滤器：强制要求每条判定依据只能绑定在商品固有的物理、内容或功能属性（品类、主配件关系、规格参数、材质成分、适用人群、视觉款式）上；凡涉及促销折扣、绝对价格高低、是否包邮、店铺历史销量或发货地的描述一律剥离，确保相关性标准职责纯粹且跨大促周期稳定有效。
+          </li>
+        </ol>
+
+        <h2>四、 多源信号融合：编译三层结构化 Rubric 与自动入库门禁</h2>
+        <p>
+          至此我们手里汇聚了三股信号：<strong>平台固有的合规业务底线规则</strong>、<strong>历史沉淀的人工标注先验</strong>、以及<strong>从交易行为中归纳出的去偏后验新依据</strong>。将三者整合为机器可稳定执行的结构化 Rubric，首先需要确立清晰的冲突裁决优先级：
+        </p>
+        <ul>
+          <li><strong>最高优先级 P0（平台合规与主配件铁律）</strong>：涉及违禁品、假冒山寨、以及主配件欺诈引流（搜手机整机出 9.9 元手机壳或维修定金链接）。哪怕低价配件的后验点击率再高，也由 P0 一票否决锁定最低档 1 档。</li>
+          <li><strong>次高优先级 P1（统计显著的因果去偏后验结论）</strong>：在不违背 P0 底线的前提下，只要某意图簇有效样本量充足且净退货或净转化差异通过显著性检验，即允许用 P1 新依据修正陈旧的局部人工字面规则。</li>
+          <li><strong>基础优先级 P2（存量人工标注先验）</strong>：在后验行为稀疏或无显著体验冲突的常规属性维度上，完整继承人工标注积累的品牌、型号与基础属性匹配标准。</li>
+        </ul>
+        <p>
+          编译生成的结构化 Rubric 以规范的键值格式存储，既便于推理时与上位大类规则（L1）及词面动态槽位（L3）拼装，也便于做自动化逻辑校验：
+        </p>
+
+<pre><code>{
+  "rubric_id": "appliance.dorm_quiet_blender.v2",
+  "inherit_l1_guardrail": "appliance.host_accessory_strict_v1",
+  "demand_type": "SCENARIO_CONSTRAINED",
+  "l3_dynamic_slots": ["brand", "color"],
+  "tier_1_veto_redlines": [
+    "单卖刀头、杯盖、隔音罩等零配件，或维修补差价链接 [P0 底线规则]"
+  ],
+  "tier_2_penalty_caps": [
+    "额定加热或搅拌功率明确大于 800W 的大型家用或商用机型，存在宿舍限电跳闸风险，最高不超过 2 档 [P1 后验退货归因]"
+  ],
+  "cross_category_exemptions": [
+    "迷你豆浆机、柔音料理杯等邻近类目，只要具备加热搅打热饮功能，视作核心品类等价满足，不因类目名不同扣分 [P1 后验高转化归因]"
+  ],
+  "tier_criteria": {
+    "tier_4": "满足主体功能（含豁免类目），功率 <= 600W，容量 300-600ml，具备物理隔音罩或低分贝实测说明，且吻合词面指定的品牌与颜色槽位",
+    "tier_3": "满足主体功能且功率 <= 800W 宿舍可用，但缺乏专门物理隔音罩结构，或次要外观软属性轻微缺失",
+    "tier_2": "核心品类相关，但功率 > 800W 违背宿舍场景硬约束，或核心品牌槽位不符",
+    "tier_1": "触发一票否决红线，或完全无关品类"
+  }
+}</code></pre>
+
+        <p>
+          Agent 生成的新版 Rubric 入库前必须通过两道<strong>自动化门禁（Automated Gatekeeper）</strong>：第一道是<strong>树状逻辑冲突检测</strong>，校验新版细分条款是否与上位 L1 总则自相矛盾（例如错误豁免了上位严禁的单卖配件），或同一物理参数在满分档与降档红线之间出现区间重叠；第二道是<strong>黄金基准集反事实回测</strong>，在留出的专家精标锚点集（保障基础相关性不退化）与历史线上实验高置信交易对（检验与真实成交、低退货排序的一致率）上回测胜出后，方可写入线上动态 Rubric 向量库 $\mathcal{B}_{\mathcal{R}}$。
+        </p>
+
+        <h2>五、 训练融合先后验信号的相关性 Reward Model</h2>
+        <p>
+          有了可动态演进的结构化 Rubric 库后，最后一块核心拼图是训练一个<strong>既能严格遵照上下文任意新 Rubric 判卷，又能在同一档位内部拉开细腻体验分差的相关性奖励模型（Relevance Reward Model）</strong>。
+        </p>
+
+        <h3>5.1 模型输入输出架构：首词档位锚定 + 后置核验链 + 连续奖励头</h3>
+        <p>
+          工程上可选用 7B 至 14B 规模的文本或多模态基座（多模态模型可直接核验商品主图中的隔音罩结构、套装配件或款式细节），输入由搜索词 $q$、商品结构化属性与主图 $d$、以及动态检索组装出的生效量表 $\mathcal{R}_q$ 拼接而成。输出端采用复合结构：
+        </p>
+        <ul>
+          <li><strong>首词档位预测与后置核验链（Post-CoT）</strong>：模型在生成序列首位直接输出 1 至 4 档的分类概率分布 $p_\theta(y \mid x)$，随后按需生成逐条对照 MUST / VETO / EXEMPT 条款的简明核验理由。这样在大批量离线刷分时只需一次前向传播读取首词与奖励头即可，省去长文本自回归解码开销；而在人工抽检与异常诊断时又能完整输出判卷依据。</li>
+          <li><strong>连续奖励标量头 $R_\theta(q, d, \mathcal{R}_q) \in \mathbb{R}$</strong>：在特定结语标记的末层隐状态上接入两层 MLP 投影头，输出连续无饱和的实数奖励分。</li>
+        </ul>
+
+        <h3>5.2 四级分层偏好对构造（Hierarchical Preference Pairs）</h3>
+        <p>
+          为了让同一个奖励模型既守得住相关性先验底线，又学得会同档内部的真实买家偏好，同时还不偷懒忽略输入里的 Rubric，我们在同一搜索词下构造四类互补的偏好对 $(d^+ \succ d^-)$：
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>偏好对层级</th>
+                <th>正样本 $d^+$ 与负样本 $d^-$ 的配对方式</th>
+                <th class="num">目标间隔 $m$</th>
+                <th>解决的核心问题</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>L1 先验护栏抗噪对</strong></td>
+                <td>合规正品整机 vs <strong>后验点击率极高但触犯 Rubric 否决红线的 9.9 元引流配件</strong></td>
+                <td class="num">1.5</td>
+                <td>对低价标题党骗点击噪声彻底免疫，确保相关性语义底线不被后验噪声击穿</td>
+              </tr>
+              <tr>
+                <td><strong>L2 标准演进纠偏对</strong></td>
+                <td>符合新版 $\mathcal{R}_q^{\text{v2}}$ 豁免条款的 300W 柔音料理杯 vs 被新版限制功率降档的 1200W 家用破壁机</td>
+                <td class="num">1.0</td>
+                <td>引导模型精准对齐细分场景下的物理安全红线与功能等价跨类目豁免逻辑</td>
+              </tr>
+              <tr>
+                <td><strong>L3 同档后验微差对</strong></td>
+                <td><strong>在 Rubric 条文下同属 4 档满分</strong>，但去偏净体验效用 $\tilde{u}(d^+) - \tilde{u}(d^-) > \delta$（高转化零退货 vs 高退货秒退）</td>
+                <td class="num">$\propto \Delta\tilde{u}$</td>
+                <td>打破传统四档分类器 0.99 分数饱和困境，在同档商品内部内化连续细腻的真实体验序</td>
+              </tr>
+              <tr>
+                <td><strong>L4 反事实规则翻转对</strong></td>
+                <td><strong>固定同一搜索词 $q$ 与同一商品 $d$</strong>，配对满足的规则 $\mathcal{R}_A$ 与故意改严参数使其违规的合成规则 $\mathcal{R}_B$：$(q, d, \mathcal{R}_A) \succ (q, d, \mathcal{R}_B)$</td>
+                <td class="num">1.0</td>
+                <td><strong>防止模型偷懒忽略上下文 Rubric</strong>（杜绝只背商品自身热度捷径），保障快闭环热换规则即刻生效</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>
+          表中第四层<strong>反事实规则翻转对</strong>是保障整个系统能够免重训热更新的关键技巧：若不加入这类反事实对比样本，大模型在微调时极易记住热门商品本身的固定高分，根本不去阅读 Prompt 中传入的 Rubric 条文；强制同一件商品在两套不同 Rubric 下分数反转，能够迫使注意力机制严格逐条核对上下文标准。
+        </p>
+
+        <h3>5.3 两阶段联合优化目标</h3>
+        <p>
+          <strong>第一阶段（结构化判卷预热 SFT）</strong>：联合优化四档交叉熵损失、惩罚跨多档误判的累计概率序距损失（Ordinal Loss）以及后置核验理由生成损失：
+        </p>
+        <p>
+          $$\mathcal{L}_{\text{SFT}}(\theta) = \mathcal{L}_{\text{CE}}\big(p_\theta(y \mid x), y^*\big) + \alpha \sum_{k=1}^{3} \Big(P_\theta(y > k \mid x) - \mathbb{I}(y^* > k)\Big)^2 + \beta \mathcal{L}_{\text{CoT}}(\theta).$$
+        </p>
+        <p>
+          <strong>第二阶段（带分层间隔与档位中心锚定的 Bradley-Terry 偏好学习）</strong>：在四级偏好对集 $\mathcal{D}_{\text{pref}}$ 上训练连续奖励头 $R_\theta$。由于纯成对排序损失具有平移不变性，不同搜索词之间的绝对分值容易发生整体漂移（导致线上难以划定统一的过滤阈值），我们在损失中加入一项轻量级的<strong>档位中心软锚定项</strong>，将 1 至 4 档商品的奖励分温和约束在预设刻度 $\mu_{y^*}$（如 $\{-1.5, -0.5, +0.5, +1.5\}$）附近：
+        </p>
+        <p>
+          $$\mathcal{L}_{\text{CARE}}(\theta) = -\mathbb{E}_{(q, d^+, d^-, \mathcal{R}) \sim \mathcal{D}_{\text{pref}}} \Big[\log \sigma\Big(R_\theta(q, d^+, \mathcal{R}) - R_\theta(q, d^-, \mathcal{R}) - m(d^+, d^-)\Big)\Big] + \eta \big(R_\theta(q, d, \mathcal{R}) - \mu_{y^*}\big)^2 + \gamma \mathcal{L}_{\text{SFT}}(\theta).$$
+        </p>
+
+        <h2>六、 快慢双闭环运转与三大下游出口</h2>
+        <p>
+          将整套组件串联上线后，规则进化与模型迭代被干净地解耦为<strong>快慢两条协同闭环</strong>：
+        </p>
+        <ul>
+          <li><strong>日常快闭环（改外挂库不改模型，小时至天级热生效）</strong>：当线上某个季节性品类或新热词暴露出体验偏差时，Agent 自动完成去偏归因、编译新版 Rubric 并通过自动门禁更新向量库 $\mathcal{B}_{\mathcal{R}}$。此时<strong>无需重新训练 Reward Model</strong>——打分时检索注入上下文的已是新版 $\mathcal{R}_q^{\text{v2}}$，冻结参数的 $R_\theta$ 凭借反事实训练习得的照章判卷能力，即刻按新标准产出分数。</li>
+          <li><strong>周期慢闭环（双周或月度增量微调权重 $\theta$）</strong>：每隔固定周期，汇集新涌现的复杂多模态判例以及大量难以用简短文字穷举的同档位去偏交易偏好对，对 Reward Model 做一次增量微调，将最新的隐性消费偏好持续沉淀至连续奖励头。</li>
+        </ul>
+        <p>
+          作为对齐了客观相关性底线与真实用户体验的顶层度量衡，该 Reward Model 最终向下游提供三项核心能力：
+        </p>
+        <ol>
+          <li><strong>全自动离线评测裁判（LLM-as-a-Judge）</strong>：替代漫长且滞后的人工抽样标注，在离线阶段快速评估召回、粗排、精排各路算法实验，使离线相关性收益与线上真实成交转化率及退货率降幅保持一致。</li>
+          <li><strong>搜索大模型的强化学习连续奖励源</strong>：为查询改写、生成式召回或推理型排序模型的 GRPO 后训练提供去偏组内优势 $\widehat{A}_{q,k} = \mathbb{I}_{\text{valid}}(\mathcal{R}_q) \cdot (R_\theta(q, d_k, \mathcal{R}_q^{\text{v2}}) - \mu_G)/(\sigma_G + \varepsilon)$，彻底消除四档同分饱和导致的零梯度问题。</li>
+          <li><strong>零曝光冷启动新品软标签蒸馏</strong>：对每天海量新上架、尚无任何点击与退货记录的长尾商品，直接依据其图文规格参数与品类 Rubric 预估出精细的预期体验分，并蒸馏至线上毫秒级响应的轻量级排序小模型中，帮助优质新品在冷启动首日即获得公平曝光。</li>
+        </ol>
+      </div>
+    </article>
+  </main>
+
+  <footer class="container site-footer">
+    <span>© 2026 Shihao Yang</span>
+    <span><a href="../blog.html"><span class="lang-en">← All notes</span><span class="lang-zh">← 全部笔记</span></a></span>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script>
+</body>
+</html>
